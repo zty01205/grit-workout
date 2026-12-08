@@ -41,6 +41,8 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   const [selectedExId, setSelectedExId] = useState<string | null>(null);
   const [editingEx, setEditingEx] = useState<Exercise | null | 'new' | 'complex'>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pasteRestoreOpen, setPasteRestoreOpen] = useState(false);
+  const [pasteJsonText, setPasteJsonText] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -115,12 +117,32 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
   const handleExportJSON = async () => {
     const json = await exportBackupJSON();
+    try {
+      await navigator.clipboard.writeText(json);
+    } catch {
+      // Clipboard optional; still trigger download
+    }
     downloadTextFile(
       `grit-backup-${formatDateISO(Date.now())}.json`,
       json,
       'application/json;charset=utf-8'
     );
-    setStatusMsg('全量 JSON 备份已下载');
+    setStatusMsg('JSON 备份已复制并触发下载（可直接粘到备忘录保存）');
+  };
+
+  const handlePasteRestore = async () => {
+    if (!pasteJsonText.trim()) return;
+    try {
+      if (!window.confirm('恢复备份会覆盖当前本地所有数据，确认继续？')) return;
+      const res = await importBackupJSON(pasteJsonText);
+      setStatusMsg(
+        `恢复成功：${res.routines} 个训练日，${res.exercises} 个动作，${res.sessions} 条历史`
+      );
+      setPasteJsonText('');
+      setPasteRestoreOpen(false);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'JSON 格式不正确');
+    }
   };
 
   const handleImportJSON = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -535,14 +557,14 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                   onClick={handleExportJSON}
                   className="py-3 rounded-xl bg-[#1E1E26] border border-[#2C2C35] text-xs font-semibold text-[#F4F4F5] inline-flex items-center justify-center gap-1.5"
                 >
-                  <Download className="w-3.5 h-3.5 text-[#C8FF00]" /> 导出 JSON 备份
+                  <Download className="w-3.5 h-3.5 text-[#C8FF00]" /> 复制 / 导出 JSON
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="py-3 rounded-xl bg-[#1E1E26] border border-[#2C2C35] text-xs font-semibold text-[#F4F4F5] inline-flex items-center justify-center gap-1.5"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[#A1A1AA]" /> 恢复 JSON 备份
+                  <Upload className="w-3.5 h-3.5 text-[#A1A1AA]" /> 从文件恢复
                 </button>
                 <input
                   ref={fileInputRef}
@@ -552,6 +574,33 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                   className="hidden"
                 />
               </div>
+
+              <button
+                type="button"
+                onClick={() => setPasteRestoreOpen((v) => !v)}
+                className="w-full py-2.5 rounded-xl bg-[#0E0E12] border border-[#22222A] text-xs font-medium text-[#A1A1AA] hover:text-[#F4F4F5]"
+              >
+                {pasteRestoreOpen ? '收起粘贴恢复' : '粘贴 JSON 文本恢复（手机端推荐）'}
+              </button>
+
+              {pasteRestoreOpen && (
+                <div className="space-y-2">
+                  <textarea
+                    rows={4}
+                    value={pasteJsonText}
+                    onChange={(e) => setPasteJsonText(e.target.value)}
+                    placeholder="将之前复制的 JSON 备份粘贴到这里…"
+                    className="w-full p-3 rounded-xl bg-[#09090B] border border-[#27272F] text-xs font-mono text-[#E4E4E7] focus:outline-none focus:border-[#C8FF00]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handlePasteRestore}
+                    className="w-full py-2.5 rounded-xl bg-[#C8FF00] text-[#09090B] text-xs font-bold"
+                  >
+                    确认恢复备份
+                  </button>
+                </div>
+              )}
 
               <button
                 type="button"

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GRIT</string>
+    <string name="title_activity_main">GRIT</string>
+    <string name="package_name">io.github.zty01205.grit</string>
+    <string name="custom_url_scheme">io.github.zty01205.grit</string>
+</resources>

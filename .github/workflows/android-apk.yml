@@ -1,0 +1,74 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle and sync Capacitor Android
+        run: npm run build:android
+
+      - name: Decode release keystore
+        env:
+          GRIT_KEYSTORE_B64: ${{ secrets.GRIT_KEYSTORE_B64 }}
+        run: |
+          echo "$GRIT_KEYSTORE_B64" | base64 -d > "${{ runner.temp }}/grit.p12"
+
+      - name: Assemble signed release APK
+        env:
+          GRIT_KEYSTORE_PATH: ${{ runner.temp }}/grit.p12
+          GRIT_STORE_PASSWORD: ${{ secrets.GRIT_STORE_PASSWORD }}
+          GRIT_KEY_ALIAS: ${{ secrets.GRIT_KEY_ALIAS }}
+          GRIT_KEY_PASSWORD: ${{ secrets.GRIT_KEY_PASSWORD }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Prepare GRIT.apk
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk GRIT.apk
+          ls -lh GRIT.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GRIT-apk-v1.0.${{ github.run_number }}
+          path: GRIT.apk
+
+      - name: Publish GRIT.apk to GitHub Release (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          gh release create "$TAG" GRIT.apk \
+            --title "GRIT $TAG" \
+            --notes "GRIT 安卓独立离线安装包（直接下载 GRIT.apk 安装；后续版本可直接覆盖安装升级，保留全部本地训练数据）。" \
+            --latest

@@ -6,13 +6,16 @@ import { VitePWA } from 'vite-plugin-pwa';
 const REPO_BASE = '/grit-workout/';
 
 export default defineConfig(({ command }) => {
-  const base = command === 'build' ? REPO_BASE : '/';
+  const isCapacitor = process.env.CAPACITOR_BUILD === 'true';
+  const base = isCapacitor ? './' : command === 'build' ? REPO_BASE : '/';
+
   return {
     base,
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
+        disable: isCapacitor,
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
         manifest: {
@@ -30,13 +33,13 @@ export default defineConfig(({ command }) => {
               src: 'icon-192.png',
               sizes: '192x192',
               type: 'image/png',
-              purpose: 'any maskable'
+              purpose: 'any'
             },
             {
               src: 'icon-512.png',
               sizes: '512x512',
               type: 'image/png',
-              purpose: 'any maskable'
+              purpose: 'any'
             }
           ]
         },
