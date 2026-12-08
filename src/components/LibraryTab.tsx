@@ -10,10 +10,12 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Volume2,
   X
 } from 'lucide-react';
 import { db } from '../db/database';
 import { loadPersonalSchedulePreset } from '../db/presets';
+import { playCompleteBeep, primeAudio } from '../utils/audio';
 import type { AppSettings, Exercise, WorkoutSession } from '../types';
 import { MODE_LABELS } from '../types';
 import {
@@ -489,18 +491,28 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0E0E12] border border-[#22222A]">
-                <div>
+              <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#0E0E12] border border-[#22222A] gap-2">
+                <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium">倒计时提示音</div>
-                  <div className="text-xs text-[#71717A]">最后 3 秒滴声与归零双响提醒</div>
+                  <div className="text-xs text-[#71717A]">清脆高响度双响，听歌也清晰</div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    primeAudio();
+                    playCompleteBeep(true, settings.vibrateEnabled);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#1A1A21] border border-[#2C2C35] text-xs font-semibold text-[#C8FF00] inline-flex items-center gap-1 active:scale-95 shrink-0"
+                >
+                  <Volume2 className="w-3.5 h-3.5" /> 试听
+                </button>
                 <input
                   type="checkbox"
                   checked={settings.soundEnabled}
                   onChange={(e) => updateSettings({ soundEnabled: e.target.checked })}
-                  className="w-5 h-5 accent-[#C8FF00]"
+                  className="w-5 h-5 accent-[#C8FF00] shrink-0"
                 />
-              </label>
+              </div>
 
               <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0E0E12] border border-[#22222A]">
                 <div>

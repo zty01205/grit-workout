@@ -1,18 +1,19 @@
 let audioCtx: AudioContext | null = null;
+let lastImmediateKey = '';
+let lastImmediateAt = 0;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
-  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
   if (!audioCtx) audioCtx = new Ctx();
-  if (audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
-  }
   return audioCtx;
 }
 
 /**
- * Unlock iOS Safari Web Audio on user gesture.
+ * Unlock Safari / Android WebView Web Audio on user gesture.
  */
 export function primeAudio(): void {
   const ctx = getAudioContext();
@@ -22,61 +23,111 @@ export function primeAudio(): void {
   }
 }
 
-export function playTone(
-  freq = 880,
-  durationMs = 120,
-  gainValue = 0.16
+function schedulePing(
+  ctx: AudioContext,
+  freq: number,
+  durationMs: number,
+  gainValue: number,
+  delayMs: number
+): void {
+  const startAt = ctx.currentTime + delayMs / 1000;
+  const durSec = durationMs / 1000;
+  const endAt = startAt + durSec;
+
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, startAt);
+
+  // Clickless 6ms fade-in -> full sustain plateau -> crisp 25ms release
+  gain.gain.setValueAtTime(0.0001, startAt);
+  gain.gain.linearRampToValueAtTime(gainValue, startAt + 0.006);
+  gain.gain.setValueAtTime(gainValue, Math.max(startAt + 0.01, endAt - 0.025));
+  gain.gain.exponentialRampToValueAtTime(0.0001, endAt);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(startAt);
+  osc.stop(endAt + 0.015);
+}
+
+/**
+ * Ultra-clean, loud pure-sine ping (Apple Watch / Xunji minimalist style).
+ * Ensures suspended AudioContext is resumed BEFORE scheduling so long rests
+ * never drop the finish chime.
+ */
+export function playCleanPing(
+  freq = 1174.66,
+  durationMs = 150,
+  gainValue = 1.0,
+  delayMs = 0
 ): void {
   try {
+    if (delayMs === 0) {
+      const now = Date.now();
+      const key = `${freq}_${durationMs}`;
+      if (key === lastImmediateKey && now - lastImmediateAt < 60) {
+        return; // Prevent StrictMode or duplicate-tick amplitude stacking
+      }
+      lastImmediateKey = key;
+      lastImmediateAt = now;
+    }
     const ctx = getAudioContext();
     if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    gain.gain.setValueAtTime(gainValue, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationMs / 1000);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + durationMs / 1000);
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => schedulePing(ctx, freq, durationMs, gainValue, delayMs))
+        .catch(() => {});
+    } else {
+      schedulePing(ctx, freq, durationMs, gainValue, delayMs);
+    }
   } catch {
     // Ignore audio failures when blocked by browser autoplay policy
   }
 }
 
+/**
+ * Crisp countdown tick (3, 2, 1) — clean 880Hz
+ */
 export function playTickBeep(soundEnabled: boolean): void {
   if (!soundEnabled) return;
-  playTone(660, 90, 0.12);
+  playCleanPing(880, 85, 0.88, 0);
 }
 
-export function playCompleteBeep(
-  soundEnabled: boolean,
-  vibrateEnabled: boolean
-): void {
-  if (soundEnabled) {
-    playTone(880, 140, 0.22);
-    setTimeout(() => playTone(1174, 220, 0.24), 170);
-  }
-  if (vibrateEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    try {
-      navigator.vibrate([120, 80, 160]);
-    } catch {
-      // Ignore on iOS Safari
-    }
-  }
-}
-
+/**
+ * Crisp start ping ("GO!") — bright 1175Hz
+ */
 export function playGoBeep(
   soundEnabled: boolean,
   vibrateEnabled: boolean
 ): void {
   if (soundEnabled) {
-    playTone(1046, 220, 0.22);
+    playCleanPing(1174.66, 220, 1.0, 0);
   }
   if (vibrateEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     try {
-      navigator.vibrate(100);
+      navigator.vibrate(140);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+/**
+ * Minimalist high-loudness double-ping ("ding - ding!") — same crisp 1175Hz
+ */
+export function playCompleteBeep(
+  soundEnabled: boolean,
+  vibrateEnabled: boolean
+): void {
+  if (soundEnabled) {
+    playCleanPing(1174.66, 140, 1.0, 0);
+    playCleanPing(1174.66, 200, 1.0, 230);
+  }
+  if (vibrateEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate([160, 90, 240]);
     } catch {
       // Ignore
     }

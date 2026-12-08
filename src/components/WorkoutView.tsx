@@ -24,7 +24,7 @@ import type {
 } from '../types';
 import { MODE_LABELS } from '../types';
 import { calculatePace, formatHMS, formatMS } from '../utils/export';
-import { playCompleteBeep, primeAudio, requestWakeLock } from '../utils/audio';
+import { playCompleteBeep, playTickBeep, primeAudio, requestWakeLock } from '../utils/audio';
 import {
   buildEntryFromExercise,
   detectSkeletonDiff,
@@ -75,6 +75,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
   >({});
   const [tickNow, setTickNow] = useState<number>(() => Date.now());
   const blockBeepedRef = useRef<Record<string, boolean>>({});
+  const blockLastTickRef = useRef<Record<string, number>>({});
 
   // Cardio stopwatch state (entryId -> { running, startedAtMs, baseSec })
   const [cardioTimers, setCardioTimers] = useState<
@@ -145,7 +146,12 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
       const entry = workout.entries.find((e) => e.id === entryId);
       if (!entry?.timeBlock || !entry.timeBlock.isCountdown) return;
       const totalElapsed = t.baseElapsedSec + Math.floor((tickNow - t.startedAtMs) / 1000);
-      if (totalElapsed >= entry.timeBlock.targetSec && !blockBeepedRef.current[entryId]) {
+      const rem = entry.timeBlock.targetSec - totalElapsed;
+      if (rem > 0 && rem <= 3 && blockLastTickRef.current[entryId] !== rem) {
+        blockLastTickRef.current[entryId] = rem;
+        playTickBeep(settings.soundEnabled);
+      }
+      if (rem <= 0 && !blockBeepedRef.current[entryId]) {
         blockBeepedRef.current[entryId] = true;
         playCompleteBeep(settings.soundEnabled, settings.vibrateEnabled);
         setBlockTimers((prev) => ({

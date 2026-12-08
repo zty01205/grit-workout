@@ -60,6 +60,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
   const phaseStartRef = useRef<number>(Date.now());
   const lastBeepSecRef = useRef<number>(-1);
   const finishedRef = useRef<boolean>(false);
+  const initialBeepFiredRef = useRef<boolean>(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -67,12 +68,15 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
 
   // Play initial audio cue when auto-launching
   useEffect(() => {
-    if (!canAutoStart) return;
+    if (!canAutoStart || initialBeepFiredRef.current) return;
+    initialBeepFiredRef.current = true;
     primeAudio();
     phaseStartRef.current = Date.now();
     if (initialPrepSec > 0) {
+      lastBeepSecRef.current = initialPrepSec;
       playTickBeep(soundEnabled);
     } else {
+      lastBeepSecRef.current = parsedTarget;
       playGoBeep(soundEnabled, vibrateEnabled);
     }
     // Only on initial mount
@@ -86,17 +90,18 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
 
   const startTimer = () => {
     primeAudio();
-    lastBeepSecRef.current = -1;
     finishedRef.current = false;
     persistPrefs(timerMode, prepInput);
 
     if (parsedPrep > 0) {
       phaseStartRef.current = Date.now();
+      lastBeepSecRef.current = parsedPrep;
       setPhase('prep');
       setDisplaySec(parsedPrep);
       playTickBeep(soundEnabled);
     } else {
       phaseStartRef.current = Date.now();
+      lastBeepSecRef.current = parsedTarget;
       setPhase('running');
       setElapsedSec(0);
       setDisplaySec(isCountdown ? parsedTarget : 0);
@@ -115,7 +120,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
         const rem = parsedPrep - diffSec;
         if (rem <= 0) {
           phaseStartRef.current = now;
-          lastBeepSecRef.current = -1;
+          lastBeepSecRef.current = parsedTarget;
           setPhase('running');
           setElapsedSec(0);
           setDisplaySec(isCountdown ? parsedTarget : 0);

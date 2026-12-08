@@ -26,10 +26,14 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
   );
   const completedRef = useRef<boolean>(false);
   const lastBeepRef = useRef<number>(-1);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
 
   useEffect(() => {
     completedRef.current = false;
     lastBeepRef.current = -1;
+    let dismissTimer: number | undefined;
+
     const tick = () => {
       const rem = Math.max(0, Math.ceil((targetEndMs - Date.now()) / 1000));
       setRemainSec(rem);
@@ -40,15 +44,18 @@ export const RestTimerBar: React.FC<RestTimerBarProps> = ({
       if (rem === 0 && !completedRef.current) {
         completedRef.current = true;
         playCompleteBeep(soundEnabled, vibrateEnabled);
-        setTimeout(() => {
-          onDismiss();
+        dismissTimer = window.setTimeout(() => {
+          onDismissRef.current();
         }, 1800);
       }
     };
     tick();
-    const id = window.setInterval(tick, 250);
-    return () => window.clearInterval(id);
-  }, [targetEndMs, soundEnabled, vibrateEnabled, onDismiss]);
+    const id = window.setInterval(tick, 200);
+    return () => {
+      window.clearInterval(id);
+      if (dismissTimer !== undefined) window.clearTimeout(dismissTimer);
+    };
+  }, [targetEndMs, soundEnabled, vibrateEnabled]);
 
   const pct = totalSec > 0 ? Math.max(0, Math.min(100, (remainSec / totalSec) * 100)) : 0;
 
