@@ -13,7 +13,7 @@ import {
 import { db, getLastPerformance } from '../db/database';
 import { loadPersonalSchedulePreset } from '../db/presets';
 import type { Exercise, Routine } from '../types';
-import { formatLoadDisplay, summarizeEntryPerformance } from '../utils/export';
+import { formatLoadDisplay } from '../utils/export';
 import { useBackHandler } from '../utils/backStack';
 import { RoutineEditorModal } from './RoutineEditorModal';
 
@@ -40,7 +40,9 @@ export const TrainTab: React.FC<TrainTabProps> = ({
 }) => {
   const [previewRoutineId, setPreviewRoutineId] = useState<string | null>(null);
   const [previewMemoExpanded, setPreviewMemoExpanded] = useState(false);
-  const [previewLastMap, setPreviewLastMap] = useState<Record<string, string>>({});
+  const [previewFallbackMap, setPreviewFallbackMap] = useState<
+    Record<string, { load?: string; val?: string }>
+  >({});
   const [editingRoutine, setEditingRoutine] = useState<Routine | null | 'new'>(null);
   const [loadingPreset, setLoadingPreset] = useState(false);
 
@@ -53,34 +55,43 @@ export const TrainTab: React.FC<TrainTabProps> = ({
   useEffect(() => {
     let cancelled = false;
     if (!previewRoutine) {
-      setPreviewLastMap({});
+      setPreviewFallbackMap({});
       return;
     }
     (async () => {
       const entries = await Promise.all(
         previewRoutine.items.map(async (item) => {
+          const needsLoad = item.trackLoad && !item.initialLoad;
+          const needsVal =
+            (item.mode === 'reps' || item.mode === 'hold') && !item.initialValue;
+          if (!needsLoad && !needsVal) {
+            return [item.id, {}] as const;
+          }
           const last = await getLastPerformance(item.exerciseId, item.mode);
-          if (last) {
-            return [item.id, `上次：${summarizeEntryPerformance(last)}`] as const;
+          if (last?.sets?.length) {
+            const done = last.sets.filter((s) => s.done);
+            const first = done[0];
+            if (first) {
+              return [
+                item.id,
+                {
+                  load: first.load || undefined,
+                  val: first.value || undefined
+                }
+              ] as const;
+            }
           }
-          const plannedParts: string[] = [];
-          if (item.trackLoad && item.initialLoad) {
-            plannedParts.push(formatLoadDisplay(item.initialLoad));
+          if (last?.rounds?.length) {
+            const done = last.rounds.filter((r) => r.done);
+            if (done[0]?.load) {
+              return [item.id, { load: done[0].load }] as const;
+            }
           }
-          if (item.initialValue) {
-            plannedParts.push(`${item.initialValue}${item.mode === 'hold' ? 's' : '次'}`);
-          }
-          if (plannedParts.length > 0) {
-            return [
-              item.id,
-              `计划：${plannedParts.join(item.mode === 'hold' ? ' · ' : ' × ')}`
-            ] as const;
-          }
-          return [item.id, ''] as const;
+          return [item.id, {}] as const;
         })
       );
       if (!cancelled) {
-        setPreviewLastMap(Object.fromEntries(entries));
+        setPreviewFallbackMap(Object.fromEntries(entries));
       }
     })();
     return () => {
@@ -268,43 +279,64 @@ export const TrainTab: React.FC<TrainTabProps> = ({
 
               {/* Exercises Checklist Preview */}
               <div className="space-y-2">
-                {previewRoutine.items.map((item, idx) => (
-                  <div
-                    key={item.id}
-                    className="px-3.5 py-3 rounded-2xl bg-[#0E0E12] border border-[#1E1E24] flex items-start justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono text-[#71717A]">{idx + 1}.</span>
-                        <span className="text-sm font-semibold text-[#F4F4F5] truncate">
-                          {item.exerciseName}
-                        </span>
-                      </div>
-                      {item.recipe && item.recipe.length > 0 && (
-                        <div className="text-xs font-mono text-[#71717A] mt-1 pl-5">
-                          {item.recipe.join(' → ')}
-                        </div>
-                      )}
-                      {previewLastMap[item.id] && (
-                        <div className="text-xs font-mono text-[#C8FF00]/90 mt-1 pl-5 truncate">
-                          {previewLastMap[item.id]}
-                        </div>
-                      )}
-                    </div>
+                {previewRoutine.items.map((item, idx) => {
+                  const fb = previewFallbackMap[item.id];
+                  const shownLoad = item.trackLoad
+                    ? formatLoadDisplay(item.initialLoad || fb?.load)
+                    : '';
+                  const shownVal = item.initialValue || fb?.val || '';
 
-                    <div className="text-right text-xs font-mono text-[#A1A1AA] shrink-0 pt-0.5">
-                      {item.mode === 'time_block' ? (
-                        <span>{Math.round((item.blockTargetSec || 900) / 60)}m</span>
-                      ) : item.mode === 'cardio' ? (
-                        <span>有氧</span>
-                      ) : (
-                        <span>
-                          {item.targetSets} {item.mode === 'complex' ? '轮' : '组'}
-                        </span>
-                      )}
+                  return (
+                    <div
+                      key={item.id}
+                      className="px-3.5 py-3 rounded-2xl bg-[#0E0E12] border border-[#1E1E24] flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-mono text-[#71717A]">{idx + 1}.</span>
+                          <span className="text-sm font-semibold text-[#F4F4F5] truncate">
+                            {item.exerciseName}
+                          </span>
+                        </div>
+                        {item.recipe && item.recipe.length > 0 && (
+                          <div className="text-xs font-mono text-[#71717A] mt-1 pl-5 truncate">
+                            {item.recipe.join(' → ')}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="text-right text-xs font-mono text-[#A1A1AA] shrink-0 tabular-nums">
+                        {item.mode === 'time_block' ? (
+                          <span>{Math.round((item.blockTargetSec || 900) / 60)}m</span>
+                        ) : item.mode === 'cardio' ? (
+                          <span>有氧</span>
+                        ) : item.mode === 'complex' ? (
+                          <span>
+                            {shownLoad && (
+                              <>
+                                <span className="text-[#C8FF00] font-semibold">{shownLoad}</span>
+                                <span className="text-[#52525B]"> · </span>
+                              </>
+                            )}
+                            {item.targetSets} 轮
+                          </span>
+                        ) : (
+                          <span>
+                            {shownLoad && (
+                              <>
+                                <span className="text-[#C8FF00] font-semibold">{shownLoad}</span>
+                                <span className="text-[#52525B]"> · </span>
+                              </>
+                            )}
+                            {shownVal
+                              ? `${item.targetSets} × ${shownVal}${item.mode === 'hold' ? 's' : ''}`
+                              : `${item.targetSets} 组`}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 

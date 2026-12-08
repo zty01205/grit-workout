@@ -35,6 +35,8 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       defaultMode: 'hold',
       trackLoad: false,
       defaultRestSec: 90,
+      holdTimerMode: 'countdown',
+      holdPrepSec: 8,
       cue: '目标 3×30–40s · 腹部贴墙、夹臀绷脚尖、用力推地顶肩，不塌腰',
       createdAt: now,
       lastUsedAt: now
@@ -45,6 +47,8 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       defaultMode: 'hold',
       trackLoad: false,
       defaultRestSec: 180,
+      holdTimerMode: 'countdown',
+      holdPrepSec: 3,
       cue: '目标 3–4×10–15s · 支架平行或微外八 15°，拳背与小臂成直线；锁肘、肘窝朝前、顶圆上背、夹臀，只撑极限 65%',
       createdAt: now,
       lastUsedAt: now
@@ -65,6 +69,8 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       defaultMode: 'hold',
       trackLoad: false,
       defaultRestSec: 60,
+      holdTimerMode: 'countdown',
+      holdPrepSec: 3,
       cue: '目标 3×30s · 下背死死压实地面不留缝隙，双腿伸直抬离地面 20cm',
       createdAt: now,
       lastUsedAt: now
@@ -86,6 +92,8 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       defaultMode: 'hold',
       trackLoad: false,
       defaultRestSec: 120,
+      holdTimerMode: 'countdown',
+      holdPrepSec: 3,
       cue: '目标 4×10–15s · 中立握保护手腕；锁肘下压沉肩，双腿绷直抬平（可单腿交替或团身）',
       createdAt: now,
       lastUsedAt: now
@@ -96,6 +104,8 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       defaultMode: 'hold',
       trackLoad: false,
       defaultRestSec: 180,
+      holdTimerMode: 'countdown',
+      holdPrepSec: 5,
       cue: '目标 3–4×10–12s · 手肘绝对锁死，背阔肌直臂下压使背部与地面平行，不屈肘不掉臀',
       createdAt: now,
       lastUsedAt: now
@@ -116,6 +126,8 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       defaultMode: 'hold',
       trackLoad: false,
       defaultRestSec: 120,
+      holdTimerMode: 'countdown',
+      holdPrepSec: 5,
       cue: '目标 3×15–25s · 手腕无痛后启动，缠白贴抹镁粉，杠斜压小鱼际肉垫；从第 2 阶斜身悬垂起步',
       createdAt: now,
       lastUsedAt: now
@@ -189,6 +201,8 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       defaultMode: 'hold',
       trackLoad: false,
       defaultRestSec: 120,
+      holdTimerMode: 'countdown',
+      holdPrepSec: 3,
       cue: '目标 4×10–15s · 专注沉肩下压与下腹压缩发力',
       createdAt: now,
       lastUsedAt: now
@@ -325,7 +339,9 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
     id: string,
     exId: string,
     targetSets: number,
-    overrideRest?: number
+    overrideRest?: number,
+    initialValue?: string,
+    initialLoad?: string
   ) => {
     const ex = byId[exId];
     return {
@@ -336,6 +352,8 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       trackLoad: ex.trackLoad,
       targetSets,
       restSec: overrideRest ?? ex.defaultRestSec,
+      initialValue,
+      initialLoad,
       blockTargetSec: ex.defaultBlockSec,
       recipe: ex.defaultRecipe,
       cue: ex.cue
@@ -350,11 +368,11 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       order: 1,
       createdAt: now,
       items: [
-        item('ri_m1', 'ex_wall_hs', 3, 90),
-        item('ri_m2', 'ex_planche_lean', 3, 180),
-        item('ri_m3', 'ex_pppu', 4, 150),
-        item('ri_m4', 'ex_hollow_rock', 3, 60),
-        item('ri_m5', 'ex_band_facepull', 3, 60)
+        item('ri_m1', 'ex_wall_hs', 3, 90, '35'),
+        item('ri_m2', 'ex_planche_lean', 3, 180, '12'),
+        item('ri_m3', 'ex_pppu', 4, 150, '6'),
+        item('ri_m4', 'ex_hollow_rock', 3, 60, '30'),
+        item('ri_m5', 'ex_band_facepull', 3, 60, '15')
       ]
     },
     {
@@ -364,11 +382,11 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       order: 2,
       createdAt: now,
       items: [
-        item('ri_t1', 'ex_lsit', 4, 120),
-        item('ri_t2', 'ex_tuck_fl', 3, 180),
-        item('ri_t3', 'ex_weighted_pullup', 4, 180),
-        item('ri_t4', 'ex_fg_static', 3, 120),
-        item('ri_t5', 'ex_leg_raise', 3, 90)
+        item('ri_t1', 'ex_lsit', 4, 120, '12'),
+        item('ri_t2', 'ex_tuck_fl', 3, 180, '10'),
+        item('ri_t3', 'ex_weighted_pullup', 4, 180, '6'),
+        item('ri_t4', 'ex_fg_static', 3, 120, '20'),
+        item('ri_t5', 'ex_leg_raise', 3, 90, '8')
       ]
     },
     {
@@ -379,10 +397,10 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       createdAt: now,
       items: [
         item('ri_th1', 'ex_hs_kickup', 1, 0),
-        item('ri_th2', 'ex_pike_pushup', 3, 150),
-        item('ri_th3', 'ex_kb_press', 4, 150),
-        item('ri_th4', 'ex_archer_pushup', 3, 120),
-        item('ri_th5', 'ex_band_ext_rot', 3, 60)
+        item('ri_th2', 'ex_pike_pushup', 3, 150, '5'),
+        item('ri_th3', 'ex_kb_press', 4, 150, '6'),
+        item('ri_th4', 'ex_archer_pushup', 3, 120, '6'),
+        item('ri_th5', 'ex_band_ext_rot', 3, 60, '15')
       ]
     },
     {
@@ -392,11 +410,11 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       order: 4,
       createdAt: now,
       items: [
-        item('ri_f1', 'ex_lsit_adv', 4, 120),
-        item('ri_f2', 'ex_weighted_pullup', 4, 180),
-        item('ri_f3', 'ex_fg_dynamic', 3, 150),
-        item('ri_f4', 'ex_tuck_fl_row', 2, 150),
-        item('ri_f5', 'ex_tendon_prehab', 3, 60)
+        item('ri_f1', 'ex_lsit_adv', 4, 120, '12'),
+        item('ri_f2', 'ex_weighted_pullup', 4, 180, '6'),
+        item('ri_f3', 'ex_fg_dynamic', 3, 150, '8'),
+        item('ri_f4', 'ex_tuck_fl_row', 2, 150, '6'),
+        item('ri_f5', 'ex_tendon_prehab', 3, 60, '15')
       ]
     },
     {
@@ -407,10 +425,10 @@ export async function loadPersonalSchedulePreset(): Promise<void> {
       createdAt: now,
       items: [
         item('ri_s1', 'ex_free_hs', 1, 0),
-        item('ri_s2', 'ex_kb_front_squat', 3, 150),
-        item('ri_s3', 'ex_pistol_bulgarian', 3, 120),
-        item('ri_s4', 'ex_kb_swing', 3, 90),
-        item('ri_s5', 'ex_compression', 3, 90),
+        item('ri_s2', 'ex_kb_front_squat', 3, 150, '6'),
+        item('ri_s3', 'ex_pistol_bulgarian', 3, 120, '6'),
+        item('ri_s4', 'ex_kb_swing', 3, 90, '15'),
+        item('ri_s5', 'ex_compression', 3, 90, '10'),
         item('ri_s6', 'ex_stretch_sat', 1, 0)
       ]
     }

@@ -14,38 +14,43 @@ export async function buildEntryFromExercise(
   const mode: ExerciseMode = overrides?.mode ?? ex.defaultMode;
   const trackLoad = overrides?.trackLoad ?? ex.trackLoad;
   const targetSets = overrides?.targetSets ?? (mode === 'time_block' || mode === 'cardio' ? 1 : 3);
-  const restSec = overrides?.restSec ?? ex.defaultRestSec;
+  // Rest duration is globally bound to the exercise itself
+  const restSec =
+    mode === 'time_block' || mode === 'cardio' ? 0 : ex.defaultRestSec;
   const blockTargetSec = overrides?.blockTargetSec ?? ex.defaultBlockSec ?? 900;
   const recipe = overrides?.recipe ?? ex.defaultRecipe;
   const cue = overrides?.cue ?? ex.cue;
 
   const last = await getLastPerformance(ex.id, mode);
+  const hasRoutinePlan = overrides !== undefined;
 
   if (mode === 'reps' || mode === 'hold') {
     const prevSets = last?.sets?.filter((s) => s.done) ?? [];
-    const fallbackLoad = overrides?.initialLoad ?? '';
-    const fallbackVal = overrides?.initialValue ?? '';
+    const plannedLoad = overrides?.initialLoad?.trim() ?? '';
+    const plannedVal = overrides?.initialValue?.trim() ?? '';
+
     const sets = Array.from({ length: Math.max(1, targetSets) }, (_, i) => {
       const ref = prevSets[i] ?? prevSets[prevSets.length - 1];
-      const prevLoad = ref?.load ?? fallbackLoad;
-      const prevVal = ref?.value ?? fallbackVal;
-      const formattedLoad = formatLoadDisplay(prevLoad);
+      // If started from a routine with planned values, respect the plan 100%;
+      // otherwise gracefully fall back to last actual performance.
+      const inputLoad =
+        hasRoutinePlan && plannedLoad ? plannedLoad : ref?.load ?? '';
+      const inputVal =
+        hasRoutinePlan && plannedVal ? plannedVal : ref?.value ?? '';
+
       let prevText = '首次';
       if (ref) {
+        const refLoadFmt = formatLoadDisplay(ref.load);
         prevText =
-          trackLoad && formattedLoad
-            ? `${formattedLoad} ${mode === 'hold' ? '·' : '×'} ${prevVal}${mode === 'hold' ? 's' : ''}`
-            : `${prevVal}${mode === 'hold' ? 's' : '次'}`;
-      } else if (fallbackLoad || fallbackVal) {
-        const fl = trackLoad ? formatLoadDisplay(fallbackLoad) : '';
-        const fv = fallbackVal ? `${fallbackVal}${mode === 'hold' ? 's' : '次'}` : '';
-        prevText = `计划 ${[fl, fv].filter(Boolean).join(mode === 'hold' ? ' · ' : ' × ')}`;
+          trackLoad && refLoadFmt
+            ? `${refLoadFmt} ${mode === 'hold' ? '·' : '×'} ${ref.value}${mode === 'hold' ? 's' : ''}`
+            : `${ref.value}${mode === 'hold' ? 's' : '次'}`;
       }
 
       return {
         id: uid('set'),
-        load: prevLoad,
-        value: prevVal,
+        load: inputLoad,
+        value: inputVal,
         done: false,
         prevText
       };
@@ -72,20 +77,20 @@ export async function buildEntryFromExercise(
       })
       .join(' / ');
     const prevRounds = last?.rounds?.filter((r) => r.done) ?? [];
-    const fallbackLoad = overrides?.initialLoad ?? '';
+    const plannedLoad = overrides?.initialLoad?.trim() ?? '';
+
     const rounds = Array.from({ length: Math.max(1, targetSets) }, (_, i) => {
       const ref = prevRounds[i] ?? prevRounds[prevRounds.length - 1];
-      const refLoad = ref?.load ?? fallbackLoad;
-      const formattedLoad = formatLoadDisplay(refLoad);
+      const inputLoad =
+        hasRoutinePlan && plannedLoad ? plannedLoad : ref?.load ?? '';
+      const refLoadFmt = formatLoadDisplay(ref?.load);
       return {
         id: uid('rnd'),
-        load: refLoad,
+        load: inputLoad,
         summary: ref?.summary || defaultSummary,
         done: false,
         prevText: ref
-          ? `${formattedLoad ? formattedLoad + ' · ' : ''}${ref.summary}`
-          : fallbackLoad
-          ? `预设 ${formatLoadDisplay(fallbackLoad)}`
+          ? `${refLoadFmt ? refLoadFmt + ' · ' : ''}${ref.summary}`
           : '首次'
       };
     });
@@ -114,7 +119,7 @@ export async function buildEntryFromExercise(
       restSec: 0,
       cue,
       timeBlock: {
-        targetSec: prevBlock?.targetSec || blockTargetSec,
+        targetSec: overrides?.blockTargetSec || prevBlock?.targetSec || blockTargetSec,
         elapsedSec: 0,
         isCountdown: prevBlock ? prevBlock.isCountdown : true,
         rounds: 0,
@@ -145,24 +150,54 @@ export async function buildEntryFromExercise(
   };
 }
 
+function getRepresentativeLoadAndValue(entry: SessionEntry): {
+  load?: string;
+  value?: string;
+} {
+  if ((entry.mode === 'reps' || entry.mode === 'hold') && entry.sets?.length) {
+    const done = entry.sets.filter((s) => s.done);
+    const pool = done.length ? done : entry.sets;
+    const firstLoad = pool.find((s) => s.load.trim())?.load.trim();
+    const firstVal = pool.find((s) => s.value.trim())?.value.trim();
+    return {
+      load: entry.trackLoad ? firstLoad : undefined,
+      value: firstVal
+    };
+  }
+  if (entry.mode === 'complex' && entry.rounds?.length) {
+    const done = entry.rounds.filter((r) => r.done);
+    const pool = done.length ? done : entry.rounds;
+    const firstLoad = pool.find((r) => r.load.trim())?.load.trim();
+    return {
+      load: entry.trackLoad ? firstLoad : undefined
+    };
+  }
+  return {};
+}
+
 export function entriesToRoutineItems(entries: SessionEntry[]): RoutineItem[] {
-  return entries.map((e) => ({
-    id: uid('ri'),
-    exerciseId: e.exerciseId,
-    exerciseName: e.exerciseName,
-    mode: e.mode,
-    trackLoad: e.trackLoad,
-    targetSets:
-      e.mode === 'complex'
-        ? e.rounds?.length || 3
-        : e.mode === 'reps' || e.mode === 'hold'
-        ? e.sets?.length || 3
-        : 1,
-    restSec: e.restSec,
-    blockTargetSec: e.timeBlock?.targetSec,
-    recipe: e.recipe,
-    cue: e.cue
-  }));
+  return entries.map((e) => {
+    const rep = getRepresentativeLoadAndValue(e);
+    return {
+      id: uid('ri'),
+      exerciseId: e.exerciseId,
+      exerciseName: e.exerciseName,
+      mode: e.mode,
+      trackLoad: e.trackLoad,
+      targetSets:
+        e.mode === 'complex'
+          ? e.rounds?.length || 3
+          : e.mode === 'reps' || e.mode === 'hold'
+          ? e.sets?.length || 3
+          : 1,
+      restSec: e.restSec,
+      initialLoad: rep.load,
+      initialValue: rep.value,
+      blockTargetSec: e.timeBlock?.targetSec,
+      recipe: e.recipe,
+      cue: e.cue
+    };
+  });
 }
 
 export function detectSkeletonDiff(
@@ -207,7 +242,30 @@ export function detectSkeletonDiff(
         ? c.sets?.length || 1
         : 1;
     if (o.targetSets !== currSets) {
-      diffs.push(`${c.exerciseName}：${o.targetSets} → ${currSets} ${c.mode === 'complex' ? '轮' : '组'}`);
+      diffs.push(
+        `${c.exerciseName}：${o.targetSets} → ${currSets} ${c.mode === 'complex' ? '轮' : '组'}`
+      );
+    }
+
+    // Also check if completed load / reps / sec changed vs planned values
+    const hasCompleted =
+      c.sets?.some((s) => s.done) || c.rounds?.some((r) => r.done);
+    if (hasCompleted) {
+      const rep = getRepresentativeLoadAndValue(c);
+      const origLoad = (o.initialLoad ?? '').trim();
+      const origVal = (o.initialValue ?? '').trim();
+      const nextLoad = (rep.load ?? '').trim();
+      const nextVal = (rep.value ?? '').trim();
+      if (c.trackLoad && nextLoad && nextLoad !== origLoad) {
+        diffs.push(
+          `${c.exerciseName}：重量 ${origLoad ? formatLoadDisplay(origLoad) + ' → ' : ''}${formatLoadDisplay(nextLoad)}`
+        );
+      } else if (nextVal && nextVal !== origVal) {
+        const unit = c.mode === 'hold' ? 's' : '次';
+        diffs.push(
+          `${c.exerciseName}：${origVal ? origVal + unit + ' → ' : ''}${nextVal}${unit}`
+        );
+      }
     }
   }
   return diffs;

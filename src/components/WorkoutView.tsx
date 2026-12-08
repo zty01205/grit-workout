@@ -83,6 +83,8 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
 
   // Modals
   const [holdModal, setHoldModal] = useState<{ entryIdx: number; setIdx: number } | null>(null);
+  const [holdConfigIdx, setHoldConfigIdx] = useState<number | null>(null);
+  const [holdConfigPrepInput, setHoldConfigPrepInput] = useState('');
   const [restPickerIdx, setRestPickerIdx] = useState<number | null>(null);
   const [customRestInput, setCustomRestInput] = useState('');
   const [menuIdx, setMenuIdx] = useState<number | null>(null);
@@ -268,7 +270,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
   const handleChangeRestSec = async (entryIdx: number, sec: number) => {
     const entry = workout.entries[entryIdx];
     updateEntry(entryIdx, (e) => ({ ...e, restSec: sec }));
-    // Persist new default rest for this exercise
+    // Rest time is globally bound to the exercise itself
     await db.exercises.update(entry.exerciseId, { defaultRestSec: sec });
     setRestPickerIdx(null);
     setCustomRestInput('');
@@ -460,6 +462,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
 
   useBackHandler(true, handleDiscardClick, 5);
   useBackHandler(restPickerIdx !== null, () => setRestPickerIdx(null), 30);
+  useBackHandler(holdConfigIdx !== null, () => setHoldConfigIdx(null), 30);
   useBackHandler(menuIdx !== null, () => setMenuIdx(null), 30);
   useBackHandler(
     !!pickerModal,
@@ -587,15 +590,19 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
         {/* Exercise Cards */}
         {workout.entries.map((entry, idx) => {
           const isCueOpen = !!openCues[entry.id];
+          const exRecord = exercises.find((x) => x.id === entry.exerciseId);
+          const holdTimerMode = exRecord?.holdTimerMode ?? 'countdown';
+          const holdPrepSec = exRecord?.holdPrepSec ?? settings.prepCountdownSec;
+
           return (
             <section
               key={entry.id}
               className="rounded-2xl bg-[#141418] border border-[#22222A] p-3.5 space-y-3"
             >
               {/* Card Header */}
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
                     <h3 className="text-[15px] font-bold text-[#F4F4F5] leading-snug">
                       {entry.exerciseName}
                     </h3>
@@ -603,20 +610,18 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                       {MODE_LABELS[entry.mode]}
                     </span>
                   </div>
-                  {entry.cue && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenCues((prev) => ({ ...prev, [entry.id]: !prev[entry.id] }))
-                      }
-                      className="mt-1 text-left text-xs text-[#71717A] hover:text-[#A1A1AA] leading-relaxed block"
-                    >
-                      {isCueOpen ? entry.cue : '查看动作要点 ▾'}
-                    </button>
-                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setMenuIdx(idx)}
+                    className="w-8 h-8 rounded-lg bg-[#1A1A21] hover:bg-[#252530] flex items-center justify-center text-[#A1A1AA] shrink-0"
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                {/* Quick Config Pills Row (Rest + Hold Timer Prefs + Cue Toggle) */}
+                <div className="flex items-center flex-wrap gap-1.5">
                   {(entry.mode === 'reps' ||
                     entry.mode === 'hold' ||
                     entry.mode === 'complex') && (
@@ -626,20 +631,46 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                         setRestPickerIdx(idx);
                         setCustomRestInput(String(entry.restSec || 90));
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-[#1E1E26] hover:bg-[#272732] border border-[#2B2B35] text-xs font-mono text-[#A1A1AA] hover:text-[#C8FF00] inline-flex items-center gap-1 transition"
+                      className="px-2.5 py-1 rounded-lg bg-[#1A1A21] hover:bg-[#272732] border border-[#27272F] text-xs font-mono text-[#A1A1AA] hover:text-[#C8FF00] inline-flex items-center gap-1 transition"
                     >
                       <Clock className="w-3 h-3" />
-                      {entry.restSec > 0 ? `${entry.restSec}s` : '无休'}
+                      {entry.restSec > 0 ? `休 ${entry.restSec}s` : '无休'}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setMenuIdx(idx)}
-                    className="w-8 h-8 rounded-lg bg-[#1A1A21] hover:bg-[#252530] flex items-center justify-center text-[#A1A1AA]"
-                  >
-                    <MoreHorizontal className="w-4 h-4" />
-                  </button>
+
+                  {entry.mode === 'hold' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHoldConfigIdx(idx);
+                        setHoldConfigPrepInput(String(holdPrepSec));
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#1A1A21] hover:bg-[#272732] border border-[#27272F] text-xs font-mono text-[#FF9F0A] inline-flex items-center gap-1 transition"
+                    >
+                      <span>{holdTimerMode === 'countdown' ? '倒计时' : '正计时'}</span>
+                      <span className="text-[#52525B]">·</span>
+                      <span>{holdPrepSec > 0 ? `准备 ${holdPrepSec}s` : '无准备'}</span>
+                    </button>
+                  )}
+
+                  {entry.cue && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenCues((prev) => ({ ...prev, [entry.id]: !prev[entry.id] }))
+                      }
+                      className="px-2 py-1 rounded-lg text-xs text-[#71717A] hover:text-[#A1A1AA]"
+                    >
+                      {isCueOpen ? '收起要点 ▴' : '动作要点 ▾'}
+                    </button>
+                  )}
                 </div>
+
+                {entry.cue && isCueOpen && (
+                  <div className="text-xs text-[#A1A1AA] leading-relaxed px-3 py-2 rounded-xl bg-[#0E0E12] border border-[#1E1E24]">
+                    {entry.cue}
+                  </div>
+                )}
               </div>
 
               {/* MODE: REPS / HOLD */}
@@ -1280,6 +1311,120 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
         );
       })()}
 
+      {/* Pre-Start Hold Timer Config Sheet (Accessible BEFORE tapping ▶) */}
+      {holdConfigIdx !== null && (() => {
+        const entry = workout.entries[holdConfigIdx];
+        if (!entry) return null;
+        const exRecord = exercises.find((x) => x.id === entry.exerciseId);
+        const currMode = exRecord?.holdTimerMode ?? 'countdown';
+        const parsedPrep = Math.max(0, Math.min(60, parseInt(holdConfigPrepInput, 10) || 0));
+
+        const savePrefs = (nextMode: 'countdown' | 'stopwatch', nextPrepStr: string) => {
+          const nextPrep = Math.max(0, Math.min(60, parseInt(nextPrepStr, 10) || 0));
+          db.exercises.update(entry.exerciseId, {
+            holdTimerMode: nextMode,
+            holdPrepSec: nextPrep
+          });
+        };
+
+        return (
+          <div
+            onClick={() => setHoldConfigIdx(null)}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#141418] border-t sm:border border-[#2C2C35] rounded-t-3xl sm:rounded-3xl p-5 space-y-4 animate-slide-up safe-bottom"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-sm font-bold">静态计时设置</div>
+                  <div className="text-xs text-[#71717A] mt-0.5">
+                    {entry.exerciseName}（独立记住，不影响其他动作）
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHoldConfigIdx(null)}
+                  className="w-8 h-8 rounded-full bg-[#1E1E26] flex items-center justify-center text-[#A1A1AA]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div>
+                <div className="text-xs text-[#A1A1AA] mb-1.5">点 ▶ 时的计时方式</div>
+                <div className="grid grid-cols-2 p-1 rounded-xl bg-[#09090B] border border-[#22222A] text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => savePrefs('countdown', holdConfigPrepInput)}
+                    className={`py-2.5 rounded-lg transition ${
+                      currMode === 'countdown' ? 'bg-[#C8FF00] text-[#09090B]' : 'text-[#71717A]'
+                    }`}
+                  >
+                    倒计时（自动进休息）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => savePrefs('stopwatch', holdConfigPrepInput)}
+                    className={`py-2.5 rounded-lg transition ${
+                      currMode === 'stopwatch' ? 'bg-[#C8FF00] text-[#09090B]' : 'text-[#71717A]'
+                    }`}
+                  >
+                    正计时（测极限）
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-[#A1A1AA] mb-1.5">开始前准备倒数（秒）</div>
+                <div className="flex items-center gap-1.5">
+                  {[0, 3, 5, 8, 10].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => {
+                        setHoldConfigPrepInput(String(sec));
+                        savePrefs(currMode, String(sec));
+                      }}
+                      className={`flex-1 py-2.5 rounded-xl font-mono text-xs font-bold border transition ${
+                        holdConfigPrepInput === String(sec)
+                          ? 'bg-[#C8FF00] text-[#09090B] border-transparent'
+                          : 'bg-[#0E0E12] text-[#E4E4E7] border-[#27272F]'
+                      }`}
+                    >
+                      {sec === 0 ? '关' : `${sec}s`}
+                    </button>
+                  ))}
+                  <input
+                    inputMode="numeric"
+                    value={holdConfigPrepInput}
+                    placeholder="秒"
+                    onChange={(e) => {
+                      const raw = e.target.value.replace(/[^\d]/g, '');
+                      setHoldConfigPrepInput(raw);
+                      if (raw !== '') savePrefs(currMode, raw);
+                    }}
+                    className="w-16 py-2.5 px-2 rounded-xl bg-[#09090B] border border-[#27272F] text-xs font-mono text-center text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  savePrefs(currMode, String(parsedPrep));
+                  setHoldConfigIdx(null);
+                }}
+                className="w-full py-3 rounded-xl bg-[#C8FF00] text-[#09090B] text-sm font-bold"
+              >
+                完成
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Quick Rest Duration Picker Sheet */}
       {restPickerIdx !== null && (() => {
         const entry = workout.entries[restPickerIdx];
@@ -1290,7 +1435,9 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-sm font-bold">设置组间休息时长</div>
-                  <div className="text-xs text-[#71717A] mt-0.5">{entry.exerciseName}（将记住为下次默认）</div>
+                  <div className="text-xs text-[#71717A] mt-0.5">
+                    {entry.exerciseName}（全局生效，所有训练日同步）
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1568,14 +1715,14 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                   />
                   <div className="text-xs leading-relaxed">
                     <div className="font-bold text-[#C8FF00]">
-                      将本次编排同步到「{workout.routineName}」
+                      用本次最新成绩 / 编排更新「{workout.routineName}」
                     </div>
                     <div className="text-[#D4D4D8] mt-1">{skeletonDiffs.join(' · ')}</div>
                   </div>
                 </label>
               ) : (
                 <div className="px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-[#22222A] text-xs text-[#71717A]">
-                  未改动训练日骨架 · 本次新成绩将自动成为下次默认预填（未勾选的弹性项将记为跳过，不污染原计划）
+                  本次成绩与计划一致 · 直接保存至训练历史
                 </div>
               )
             ) : (

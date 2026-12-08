@@ -11,6 +11,12 @@ export default defineConfig(({ command }) => {
 
   return {
     base,
+    server: {
+      watch: {
+        usePolling: true,
+        interval: 300
+      }
+    },
     plugins: [
       react(),
       tailwindcss(),
