@@ -42,6 +42,12 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
   const [blockMin, setBlockMin] = useState<string>(
     String(Math.round((initial?.defaultBlockSec ?? 900) / 60))
   );
+  const [holdTimerMode, setHoldTimerMode] = useState<'countdown' | 'stopwatch'>(
+    initial?.holdTimerMode ?? 'countdown'
+  );
+  const [holdPrepStr, setHoldPrepStr] = useState<string>(
+    initial?.holdPrepSec !== undefined ? String(initial.holdPrepSec) : '5'
+  );
   const [recipe, setRecipe] = useState<string[]>(
     initial?.defaultRecipe?.length ? initial.defaultRecipe : ['Swing ×10', '翻站 ×5', '挺举 ×5']
   );
@@ -80,6 +86,11 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
           ? Math.max(60, (parseInt(blockMin, 10) || 15) * 60)
           : undefined,
       defaultRecipe: cleanedRecipe?.length ? cleanedRecipe : undefined,
+      holdTimerMode: mode === 'hold' ? holdTimerMode : undefined,
+      holdPrepSec:
+        mode === 'hold'
+          ? Math.max(0, Math.min(60, parseInt(holdPrepStr, 10) || 0))
+          : undefined,
       cue: cue.trim() || undefined,
       createdAt: initial?.createdAt ?? now,
       lastUsedAt: initial?.lastUsedAt ?? now
@@ -234,6 +245,67 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
                 })}
               </div>
             </div>
+
+            {mode === 'hold' && (
+              <div className="space-y-3 pt-1">
+                <div>
+                  <label className="block text-xs text-[#A1A1AA] mb-1.5">点 ▶ 时的默认计时方式</label>
+                  <div className="grid grid-cols-2 p-1 rounded-xl bg-[#09090B] border border-[#22222A] text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setHoldTimerMode('countdown')}
+                      className={`py-2 rounded-lg transition ${
+                        holdTimerMode === 'countdown'
+                          ? 'bg-[#C8FF00] text-[#09090B]'
+                          : 'text-[#71717A]'
+                      }`}
+                    >
+                      倒计时（到点自动进休息）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHoldTimerMode('stopwatch')}
+                      className={`py-2 rounded-lg transition ${
+                        holdTimerMode === 'stopwatch'
+                          ? 'bg-[#C8FF00] text-[#09090B]'
+                          : 'text-[#71717A]'
+                      }`}
+                    >
+                      正计时（测极限秒数）
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-[#A1A1AA] mb-1.5">
+                    本动作专属准备倒数（秒）
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {[0, 3, 5, 8, 10].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setHoldPrepStr(String(sec))}
+                        className={`flex-1 py-2 rounded-lg text-xs font-mono font-bold border transition ${
+                          holdPrepStr === String(sec)
+                            ? 'bg-[#C8FF00] text-[#09090B] border-transparent'
+                            : 'bg-[#0E0E12] text-[#A1A1AA] border-[#22222A]'
+                        }`}
+                      >
+                        {sec === 0 ? '关' : `${sec}s`}
+                      </button>
+                    ))}
+                    <input
+                      inputMode="numeric"
+                      value={holdPrepStr}
+                      placeholder="秒"
+                      onChange={(e) => setHoldPrepStr(e.target.value.replace(/[^\d]/g, ''))}
+                      className="w-14 py-2 px-1.5 rounded-lg bg-[#09090B] border border-[#27272F] text-xs font-mono text-center text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </>
         )}
 

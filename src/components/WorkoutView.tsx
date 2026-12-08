@@ -1247,16 +1247,23 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
         const entry = workout.entries[holdModal.entryIdx];
         const setObj = entry?.sets?.[holdModal.setIdx];
         if (!entry || !setObj) return null;
+        const exRecord = exercises.find((x) => x.id === entry.exerciseId);
+        const parsedVal = parseInt(setObj.value, 10);
+        const initialTargetSec = !isNaN(parsedVal) && parsedVal > 0 ? parsedVal : null;
+        const initialTimerMode = exRecord?.holdTimerMode ?? 'countdown';
+        const initialPrepSec = exRecord?.holdPrepSec ?? settings.prepCountdownSec;
+
         return (
           <HoldTimerModal
             exerciseName={entry.exerciseName}
             setIndex={holdModal.setIdx}
-            targetSec={parseInt(setObj.value, 10) || 15}
-            prepSec={settings.prepCountdownSec}
+            initialTargetSec={initialTargetSec}
+            initialTimerMode={initialTimerMode}
+            initialPrepSec={initialPrepSec}
             soundEnabled={settings.soundEnabled}
             vibrateEnabled={settings.vibrateEnabled}
-            onChangePrepSec={(sec) => {
-              db.settings.put({ ...settings, prepCountdownSec: sec, id: 'default' });
+            onSaveExerciseTimerPrefs={(prefs) => {
+              db.exercises.update(entry.exerciseId, prefs);
             }}
             onComplete={(sec) => {
               updateEntry(holdModal.entryIdx, (e) => ({

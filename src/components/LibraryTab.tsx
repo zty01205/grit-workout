@@ -517,8 +517,8 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
               <div className="p-3.5 rounded-xl bg-[#0E0E12] border border-[#22222A] space-y-2.5">
                 <div>
-                  <div className="text-sm font-medium">静态计秒准备倒数（秒）</div>
-                  <div className="text-xs text-[#71717A]">上杠/摆姿势缓冲时间，支持自定义</div>
+                  <div className="text-sm font-medium">静态动作默认准备倒数（秒）</div>
+                  <div className="text-xs text-[#71717A]">各动作可独立设置，此处仅作未设置时的兜底值</div>
                 </div>
                 <div className="flex items-center gap-1.5 font-mono text-xs">
                   {[0, 3, 5, 10].map((sec) => (

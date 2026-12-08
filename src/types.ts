@@ -8,6 +8,8 @@ export interface Exercise {
   defaultRestSec: number;
   defaultBlockSec?: number;
   defaultRecipe?: string[];
+  holdTimerMode?: 'countdown' | 'stopwatch';
+  holdPrepSec?: number;
   cue?: string;
   createdAt: number;
   lastUsedAt: number;
