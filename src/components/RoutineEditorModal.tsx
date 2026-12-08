@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Maximize2, Minus, Plus, Search, Trash2, X } from 'l
 import { db, uid } from '../db/database';
 import type { Exercise, Routine, RoutineItem } from '../types';
 import { MODE_LABELS } from '../types';
+import { useBackHandler } from '../utils/backStack';
 import { ExerciseModal } from './ExerciseModal';
 
 interface RoutineEditorModalProps {
@@ -73,6 +74,17 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
     initialName?: string;
     forceComplex?: boolean;
   } | null>(null);
+
+  useBackHandler(true, onClose, 20);
+  useBackHandler(
+    pickerOpen,
+    () => {
+      setPickerOpen(false);
+      setPickerQuery('');
+    },
+    30
+  );
+  useBackHandler(memoFullScreen, () => setMemoFullScreen(false), 40);
 
   const addExerciseItem = (ex: Exercise) => {
     setItems((prev) => [

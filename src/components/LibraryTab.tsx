@@ -25,6 +25,7 @@ import {
   summarizeEntryPerformance
 } from '../utils/export';
 import { ExerciseModal } from './ExerciseModal';
+import { useBackHandler } from '../utils/backStack';
 
 interface LibraryTabProps {
   exercises: Exercise[];
@@ -111,6 +112,9 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     ? exercises.find((e) => e.id === selectedExId) ?? null
     : null;
   const selectedStat = selectedExId ? statsMap.get(selectedExId) ?? null : null;
+
+  useBackHandler(!!selectedExercise, () => setSelectedExId(null), 10);
+  useBackHandler(settingsOpen, () => setSettingsOpen(false), 25);
 
   const updateSettings = async (patch: Partial<AppSettings>) => {
     await db.settings.put({ ...settings, ...patch, id: 'default' });

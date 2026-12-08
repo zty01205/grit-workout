@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { playCompleteBeep, playGoBeep, playTickBeep, primeAudio } from '../utils/audio';
+import { useBackHandler } from '../utils/backStack';
 
 interface HoldTimerModalProps {
   exerciseName: string;
@@ -36,6 +37,8 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
   const finishedRef = useRef<boolean>(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+
+  useBackHandler(true, onClose, 40);
 
   const parsedTarget = Math.max(1, parseInt(targetInput, 10) || 15);
   const parsedPrep = Math.max(0, parseInt(prepInput, 10) || 0);

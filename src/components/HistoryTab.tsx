@@ -18,6 +18,7 @@ import {
   generateMarkdownReport,
   summarizeEntryPerformance
 } from '../utils/export';
+import { useBackHandler } from '../utils/backStack';
 
 interface HistoryTabProps {
   sessions: WorkoutSession[];
@@ -40,6 +41,9 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
   const [exportRange, setExportRange] = useState<number | 'all'>(30);
   const [includePrompt, setIncludePrompt] = useState(true);
   const [copied, setCopied] = useState(false);
+
+  useBackHandler(monthJumpOpen, () => setMonthJumpOpen(false), 15);
+  useBackHandler(exportOpen, () => setExportOpen(false), 25);
 
   const sortedSessions = useMemo(
     () => [...sessions].sort((a, b) => b.startedAt - a.startedAt),

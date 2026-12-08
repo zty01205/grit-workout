@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Plus, Trash2 } from 'lucide-react';
 import type { Exercise, ExerciseMode } from '../types';
 import { uid } from '../db/database';
+import { useBackHandler } from '../utils/backStack';
 
 interface ExerciseModalProps {
   initial?: Exercise | null;
@@ -45,6 +46,8 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
     initial?.defaultRecipe?.length ? initial.defaultRecipe : ['Swing ×10', '翻站 ×5', '挺举 ×5']
   );
   const [cue, setCue] = useState(initial?.cue ?? '');
+
+  useBackHandler(true, onClose, 40);
 
   const handleModeChange = (nextMode: ExerciseMode) => {
     setMode(nextMode);

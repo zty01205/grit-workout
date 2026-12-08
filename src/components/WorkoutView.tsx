@@ -33,6 +33,7 @@ import {
 import { HoldTimerModal } from './HoldTimerModal';
 import { RestTimerBar } from './RestTimerBar';
 import { ExerciseModal } from './ExerciseModal';
+import { useBackHandler } from '../utils/backStack';
 
 interface WorkoutViewProps {
   workout: ActiveWorkoutState;
@@ -456,6 +457,19 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
       onDiscard();
     }
   };
+
+  useBackHandler(true, handleDiscardClick, 5);
+  useBackHandler(restPickerIdx !== null, () => setRestPickerIdx(null), 30);
+  useBackHandler(menuIdx !== null, () => setMenuIdx(null), 30);
+  useBackHandler(
+    !!pickerModal,
+    () => {
+      setPickerModal(null);
+      setPickerQuery('');
+    },
+    30
+  );
+  useBackHandler(finishModalOpen, () => setFinishModalOpen(false), 30);
 
   const completedSetsCount = workout.entries.reduce((acc, e) => {
     if (e.sets) return acc + e.sets.filter((s) => s.done).length;

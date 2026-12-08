@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BarChart3, List, Zap } from 'lucide-react';
 import { db, DEFAULT_SETTINGS, ensureSettings } from './db/database';
 import type { ActiveWorkoutState, Routine } from './types';
 import { buildEntryFromExercise } from './utils/workoutBuilder';
+import { dispatchBackAction } from './utils/backStack';
 import { TrainTab } from './components/TrainTab';
 import { WorkoutView } from './components/WorkoutView';
 import { HistoryTab } from './components/HistoryTab';
@@ -15,6 +17,10 @@ type TabKey = 'train' | 'history' | 'library';
 
 export function App() {
   const [tab, setTab] = useState<TabKey>('train');
+  const tabRef = useRef<TabKey>(tab);
+  tabRef.current = tab;
+  const [exitToastVisible, setExitToastVisible] = useState(false);
+  const lastBackPressRef = useRef<number>(0);
   const [activeWorkout, setActiveWorkout] = useState<ActiveWorkoutState | null>(() => {
     try {
       const raw = localStorage.getItem(ACTIVE_STORAGE_KEY);
@@ -26,6 +32,45 @@ export function App() {
 
   useEffect(() => {
     ensureSettings();
+  }, []);
+
+  // Intercept Android hardware / edge-swipe back button
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    let toastTimer: number | undefined;
+
+    CapApp.addListener('backButton', () => {
+      // 1. Let active modal / sub-view / active workout handle back first
+      if (dispatchBackAction()) return;
+
+      // 2. If on secondary tab, return to home "train" tab
+      if (tabRef.current !== 'train') {
+        setTab('train');
+        return;
+      }
+
+      // 3. On home root tab: require double back within 2s to exit
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        CapApp.exitApp();
+      } else {
+        lastBackPressRef.current = now;
+        setExitToastVisible(true);
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => setExitToastVisible(false), 2000);
+      }
+    })
+      .then((handle) => {
+        cleanup = () => handle.remove();
+      })
+      .catch(() => {
+        // Running in standard web browser without Capacitor native bridge
+      });
+
+    return () => {
+      window.clearTimeout(toastTimer);
+      cleanup?.();
+    };
   }, []);
 
   // Auto-persist active workout so accidental page refresh never loses progress
@@ -117,6 +162,15 @@ export function App() {
 
       {tab === 'library' && (
         <LibraryTab exercises={exercises} sessions={sessions} settings={settings} />
+      )}
+
+      {/* Exit Confirmation Toast on Home Root */}
+      {exitToastVisible && (
+        <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center pointer-events-none px-4">
+          <div className="px-4 py-2 rounded-full bg-[#1E1E26] border border-[#32323E] text-xs font-medium text-[#F4F4F5] shadow-xl animate-slide-up">
+            再按一次返回退出 GRIT
+          </div>
+        </div>
       )}
 
       {/* Fixed Bottom 3-Tab Navigation */}

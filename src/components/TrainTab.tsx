@@ -14,6 +14,7 @@ import { db, getLastPerformance } from '../db/database';
 import { loadPersonalSchedulePreset } from '../db/presets';
 import type { Exercise, Routine } from '../types';
 import { formatLoadDisplay, summarizeEntryPerformance } from '../utils/export';
+import { useBackHandler } from '../utils/backStack';
 import { RoutineEditorModal } from './RoutineEditorModal';
 
 interface TrainTabProps {
@@ -46,6 +47,8 @@ export const TrainTab: React.FC<TrainTabProps> = ({
   const previewRoutine = previewRoutineId
     ? routines.find((r) => r.id === previewRoutineId) ?? null
     : null;
+
+  useBackHandler(!!previewRoutine, () => setPreviewRoutineId(null), 10);
 
   useEffect(() => {
     let cancelled = false;
