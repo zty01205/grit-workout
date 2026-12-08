@@ -24,18 +24,23 @@ export async function buildEntryFromExercise(
   if (mode === 'reps' || mode === 'hold') {
     const prevSets = last?.sets?.filter((s) => s.done) ?? [];
     const fallbackLoad = overrides?.initialLoad ?? '';
+    const fallbackVal = overrides?.initialValue ?? '';
     const sets = Array.from({ length: Math.max(1, targetSets) }, (_, i) => {
       const ref = prevSets[i] ?? prevSets[prevSets.length - 1];
       const prevLoad = ref?.load ?? fallbackLoad;
-      const prevVal = ref?.value ?? '';
+      const prevVal = ref?.value ?? fallbackVal;
       const formattedLoad = formatLoadDisplay(prevLoad);
-      const prevText = ref
-        ? trackLoad && formattedLoad
-          ? `${formattedLoad} ${mode === 'hold' ? '·' : '×'} ${prevVal}${mode === 'hold' ? 's' : ''}`
-          : `${prevVal}${mode === 'hold' ? 's' : '次'}`
-        : fallbackLoad
-        ? `预设 ${formatLoadDisplay(fallbackLoad)}`
-        : '首次';
+      let prevText = '首次';
+      if (ref) {
+        prevText =
+          trackLoad && formattedLoad
+            ? `${formattedLoad} ${mode === 'hold' ? '·' : '×'} ${prevVal}${mode === 'hold' ? 's' : ''}`
+            : `${prevVal}${mode === 'hold' ? 's' : '次'}`;
+      } else if (fallbackLoad || fallbackVal) {
+        const fl = trackLoad ? formatLoadDisplay(fallbackLoad) : '';
+        const fv = fallbackVal ? `${fallbackVal}${mode === 'hold' ? 's' : '次'}` : '';
+        prevText = `计划 ${[fl, fv].filter(Boolean).join(mode === 'hold' ? ' · ' : ' × ')}`;
+      }
 
       return {
         id: uid('set'),

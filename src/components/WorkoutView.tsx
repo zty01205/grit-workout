@@ -1440,10 +1440,9 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
             <div className="relative shrink-0">
               <Search className="w-4 h-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
-                autoFocus
                 value={pickerQuery}
                 onChange={(e) => setPickerQuery(e.target.value)}
-                placeholder="搜索动作，或直接输入冷门新动作名…"
+                placeholder="点此搜索动作，或输入冷门新动作名…"
                 className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#09090B] border border-[#27272F] text-sm text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
               />
             </div>

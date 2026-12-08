@@ -60,8 +60,18 @@ export const TrainTab: React.FC<TrainTabProps> = ({
           if (last) {
             return [item.id, `上次：${summarizeEntryPerformance(last)}`] as const;
           }
+          const plannedParts: string[] = [];
           if (item.trackLoad && item.initialLoad) {
-            return [item.id, `预设：${formatLoadDisplay(item.initialLoad)}`] as const;
+            plannedParts.push(formatLoadDisplay(item.initialLoad));
+          }
+          if (item.initialValue) {
+            plannedParts.push(`${item.initialValue}${item.mode === 'hold' ? 's' : '次'}`);
+          }
+          if (plannedParts.length > 0) {
+            return [
+              item.id,
+              `计划：${plannedParts.join(item.mode === 'hold' ? ' · ' : ' × ')}`
+            ] as const;
           }
           return [item.id, ''] as const;
         })

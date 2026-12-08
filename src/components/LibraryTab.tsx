@@ -41,6 +41,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
   const [selectedExId, setSelectedExId] = useState<string | null>(null);
   const [editingEx, setEditingEx] = useState<Exercise | null | 'new' | 'complex'>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [prepInputStr, setPrepInputStr] = useState<string>(String(settings.prepCountdownSec));
   const [pasteRestoreOpen, setPasteRestoreOpen] = useState(false);
   const [pasteJsonText, setPasteJsonText] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -372,6 +373,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
             type="button"
             onClick={() => {
               setStatusMsg(null);
+              setPrepInputStr(String(settings.prepCountdownSec));
               setSettingsOpen(true);
             }}
             className="w-9 h-9 rounded-xl bg-[#141418] border border-[#27272F] flex items-center justify-center text-[#A1A1AA] hover:text-[#F4F4F5]"
@@ -519,7 +521,10 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                     <button
                       key={sec}
                       type="button"
-                      onClick={() => updateSettings({ prepCountdownSec: sec })}
+                      onClick={() => {
+                        setPrepInputStr(String(sec));
+                        updateSettings({ prepCountdownSec: sec });
+                      }}
                       className={`flex-1 py-2 rounded-lg font-bold ${
                         settings.prepCountdownSec === sec
                           ? 'bg-[#C8FF00] text-[#09090B]'
@@ -531,15 +536,21 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                   ))}
                   <input
                     inputMode="numeric"
-                    value={String(settings.prepCountdownSec)}
-                    onChange={(e) =>
-                      updateSettings({
-                        prepCountdownSec: Math.max(
-                          0,
-                          Math.min(60, parseInt(e.target.value, 10) || 0)
-                        )
-                      })
-                    }
+                    value={prepInputStr}
+                    onChange={(e) => {
+                      const raw = e.target.value.replace(/[^\d]/g, '');
+                      setPrepInputStr(raw);
+                      if (raw !== '') {
+                        updateSettings({
+                          prepCountdownSec: Math.max(0, Math.min(60, parseInt(raw, 10) || 0))
+                        });
+                      }
+                    }}
+                    onBlur={() => {
+                      const num = Math.max(0, Math.min(60, parseInt(prepInputStr, 10) || 0));
+                      setPrepInputStr(String(num));
+                      updateSettings({ prepCountdownSec: num });
+                    }}
                     className="w-16 py-2 px-2 rounded-lg bg-[#141418] border border-[#27272F] text-center text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
                     aria-label="自定义准备秒数"
                   />

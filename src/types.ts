@@ -22,6 +22,7 @@ export interface RoutineItem {
   targetSets: number;
   restSec: number;
   initialLoad?: string;
+  initialValue?: string;
   blockTargetSec?: number;
   recipe?: string[];
   cue?: string;
