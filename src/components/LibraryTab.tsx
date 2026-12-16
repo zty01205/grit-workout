@@ -28,6 +28,7 @@ import {
 } from '../utils/export';
 import { ExerciseModal } from './ExerciseModal';
 import { useBackHandler } from '../utils/backStack';
+import { selectAllOnFocus } from '../utils/input';
 
 interface LibraryTabProps {
   exercises: Exercise[];
@@ -553,6 +554,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                   <input
                     inputMode="numeric"
                     value={prepInputStr}
+                    onFocus={selectAllOnFocus}
                     onChange={(e) => {
                       const raw = e.target.value.replace(/[^\d]/g, '');
                       setPrepInputStr(raw);

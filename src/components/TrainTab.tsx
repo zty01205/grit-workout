@@ -12,10 +12,39 @@ import {
 } from 'lucide-react';
 import { db, getLastPerformance } from '../db/database';
 import { loadPersonalSchedulePreset } from '../db/presets';
-import type { Exercise, Routine } from '../types';
+import type { Exercise, PlannedSet, Routine, RoutineItem } from '../types';
 import { formatLoadDisplay } from '../utils/export';
+import { getNormalizedPlannedSets } from '../utils/workoutBuilder';
 import { useBackHandler } from '../utils/backStack';
 import { RoutineEditorModal } from './RoutineEditorModal';
+
+interface GroupedPreviewRun {
+  load: string;
+  val: string;
+  count: number;
+}
+
+function groupPlannedRuns(
+  item: RoutineItem,
+  fallbackSets?: PlannedSet[]
+): GroupedPreviewRun[] {
+  const plan = getNormalizedPlannedSets(item);
+  const runs: GroupedPreviewRun[] = [];
+  for (let i = 0; i < plan.length; i++) {
+    const fb = fallbackSets?.[i] ?? fallbackSets?.[fallbackSets.length - 1];
+    const load = item.trackLoad
+      ? formatLoadDisplay(plan[i].load || fb?.load)
+      : '';
+    const val = item.mode !== 'complex' ? plan[i].value || fb?.value || '' : '';
+    const prev = runs[runs.length - 1];
+    if (prev && prev.load === load && prev.val === val) {
+      prev.count += 1;
+    } else {
+      runs.push({ load, val, count: 1 });
+    }
+  }
+  return runs;
+}
 
 interface TrainTabProps {
   routines: Routine[];
@@ -41,7 +70,7 @@ export const TrainTab: React.FC<TrainTabProps> = ({
   const [previewRoutineId, setPreviewRoutineId] = useState<string | null>(null);
   const [previewMemoExpanded, setPreviewMemoExpanded] = useState(false);
   const [previewFallbackMap, setPreviewFallbackMap] = useState<
-    Record<string, { load?: string; val?: string }>
+    Record<string, PlannedSet[]>
   >({});
   const [editingRoutine, setEditingRoutine] = useState<Routine | null | 'new'>(null);
   const [loadingPreset, setLoadingPreset] = useState(false);
@@ -61,33 +90,34 @@ export const TrainTab: React.FC<TrainTabProps> = ({
     (async () => {
       const entries = await Promise.all(
         previewRoutine.items.map(async (item) => {
-          const needsLoad = item.trackLoad && !item.initialLoad;
-          const needsVal =
-            (item.mode === 'reps' || item.mode === 'hold') && !item.initialValue;
-          if (!needsLoad && !needsVal) {
-            return [item.id, {}] as const;
-          }
+          const plan = getNormalizedPlannedSets(item);
+          const anyMissing = plan.some(
+            (p) =>
+              (item.trackLoad && !p.load) ||
+              ((item.mode === 'reps' || item.mode === 'hold') && !p.value)
+          );
+          if (!anyMissing) return [item.id, []] as const;
+
           const last = await getLastPerformance(item.exerciseId, item.mode);
           if (last?.sets?.length) {
             const done = last.sets.filter((s) => s.done);
-            const first = done[0];
-            if (first) {
+            if (done.length > 0) {
               return [
                 item.id,
-                {
-                  load: first.load || undefined,
-                  val: first.value || undefined
-                }
+                done.map((s) => ({ load: s.load || undefined, value: s.value || undefined }))
               ] as const;
             }
           }
           if (last?.rounds?.length) {
             const done = last.rounds.filter((r) => r.done);
-            if (done[0]?.load) {
-              return [item.id, { load: done[0].load }] as const;
+            if (done.length > 0) {
+              return [
+                item.id,
+                done.map((r) => ({ load: r.load || undefined }))
+              ] as const;
             }
           }
-          return [item.id, {}] as const;
+          return [item.id, []] as const;
         })
       );
       if (!cancelled) {
@@ -280,60 +310,92 @@ export const TrainTab: React.FC<TrainTabProps> = ({
               {/* Exercises Checklist Preview */}
               <div className="space-y-2">
                 {previewRoutine.items.map((item, idx) => {
-                  const fb = previewFallbackMap[item.id];
-                  const shownLoad = item.trackLoad
-                    ? formatLoadDisplay(item.initialLoad || fb?.load)
-                    : '';
-                  const shownVal = item.initialValue || fb?.val || '';
+                  const runs =
+                    item.mode === 'reps' || item.mode === 'hold' || item.mode === 'complex'
+                      ? groupPlannedRuns(item, previewFallbackMap[item.id])
+                      : [];
+                  const isMultiSegment = runs.length > 1;
 
                   return (
                     <div
                       key={item.id}
-                      className="px-3.5 py-3 rounded-2xl bg-[#0E0E12] border border-[#1E1E24] flex items-center justify-between gap-3"
+                      className="px-3.5 py-3 rounded-2xl bg-[#0E0E12] border border-[#1E1E24] space-y-1.5"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 flex items-center gap-2">
                           <span className="text-xs font-mono text-[#71717A]">{idx + 1}.</span>
                           <span className="text-sm font-semibold text-[#F4F4F5] truncate">
                             {item.exerciseName}
                           </span>
                         </div>
-                        {item.recipe && item.recipe.length > 0 && (
-                          <div className="text-xs font-mono text-[#71717A] mt-1 pl-5 truncate">
-                            {item.recipe.join(' → ')}
+
+                        {!isMultiSegment && (
+                          <div className="text-right text-xs font-mono text-[#A1A1AA] shrink-0 tabular-nums">
+                            {item.mode === 'time_block' ? (
+                              <span>{Math.round((item.blockTargetSec || 900) / 60)}m</span>
+                            ) : item.mode === 'cardio' ? (
+                              <span>有氧</span>
+                            ) : item.mode === 'complex' ? (
+                              <span>
+                                {runs[0]?.load && (
+                                  <>
+                                    <span className="text-[#C8FF00] font-semibold">
+                                      {runs[0].load}
+                                    </span>
+                                    <span className="text-[#52525B]"> · </span>
+                                  </>
+                                )}
+                                {item.targetSets} 轮
+                              </span>
+                            ) : (
+                              <span>
+                                {runs[0]?.load && (
+                                  <>
+                                    <span className="text-[#C8FF00] font-semibold">
+                                      {runs[0].load}
+                                    </span>
+                                    <span className="text-[#52525B]"> · </span>
+                                  </>
+                                )}
+                                {runs[0]?.val
+                                  ? `${item.targetSets} × ${runs[0].val}${item.mode === 'hold' ? 's' : ''}`
+                                  : `${item.targetSets} 组`}
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>
 
-                      <div className="text-right text-xs font-mono text-[#A1A1AA] shrink-0 tabular-nums">
-                        {item.mode === 'time_block' ? (
-                          <span>{Math.round((item.blockTargetSec || 900) / 60)}m</span>
-                        ) : item.mode === 'cardio' ? (
-                          <span>有氧</span>
-                        ) : item.mode === 'complex' ? (
-                          <span>
-                            {shownLoad && (
-                              <>
-                                <span className="text-[#C8FF00] font-semibold">{shownLoad}</span>
-                                <span className="text-[#52525B]"> · </span>
-                              </>
-                            )}
-                            {item.targetSets} 轮
-                          </span>
-                        ) : (
-                          <span>
-                            {shownLoad && (
-                              <>
-                                <span className="text-[#C8FF00] font-semibold">{shownLoad}</span>
-                                <span className="text-[#52525B]"> · </span>
-                              </>
-                            )}
-                            {shownVal
-                              ? `${item.targetSets} × ${shownVal}${item.mode === 'hold' ? 's' : ''}`
-                              : `${item.targetSets} 组`}
-                          </span>
-                        )}
-                      </div>
+                      {item.recipe && item.recipe.length > 0 && (
+                        <div className="text-xs font-mono text-[#71717A] pl-5 truncate">
+                          {item.recipe.join(' → ')}
+                        </div>
+                      )}
+
+                      {isMultiSegment && (
+                        <div className="pl-5 flex flex-wrap items-center gap-1.5 text-xs font-mono text-[#A1A1AA] tabular-nums">
+                          {runs.map((r, rIdx) => (
+                            <React.Fragment key={rIdx}>
+                              <span>
+                                {r.load && (
+                                  <>
+                                    <span className="text-[#C8FF00] font-semibold">{r.load}</span>
+                                    <span className="text-[#52525B]">·</span>
+                                  </>
+                                )}
+                                {item.mode === 'complex'
+                                  ? `${r.count}轮`
+                                  : r.val
+                                  ? `${r.count}×${r.val}${item.mode === 'hold' ? 's' : ''}`
+                                  : `${r.count}组`}
+                              </span>
+                              {rIdx < runs.length - 1 && (
+                                <span className="text-[#52525B]">+</span>
+                              )}
+                            </React.Fragment>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

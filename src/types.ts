@@ -15,6 +15,11 @@ export interface Exercise {
   lastUsedAt: number;
 }
 
+export interface PlannedSet {
+  load?: string;
+  value?: string;
+}
+
 export interface RoutineItem {
   id: string;
   exerciseId: string;
@@ -23,6 +28,7 @@ export interface RoutineItem {
   trackLoad: boolean;
   targetSets: number;
   restSec: number;
+  plannedSets?: PlannedSet[];
   initialLoad?: string;
   initialValue?: string;
   blockTargetSec?: number;

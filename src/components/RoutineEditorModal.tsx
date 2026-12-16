@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Maximize2, Minus, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Maximize2, Plus, Search, Trash2, X } from 'lucide-react';
 import { db, getLastPerformance, uid } from '../db/database';
-import type { Exercise, Routine, RoutineItem } from '../types';
+import type { Exercise, PlannedSet, Routine, RoutineItem } from '../types';
 import { MODE_LABELS } from '../types';
 import { useBackHandler } from '../utils/backStack';
+import { selectAllOnFocus } from '../utils/input';
 import { ExerciseModal } from './ExerciseModal';
 
 interface RoutineEditorModalProps {
@@ -14,48 +15,82 @@ interface RoutineEditorModalProps {
   onClose: () => void;
 }
 
-interface DraftItem extends Omit<RoutineItem, 'targetSets' | 'restSec' | 'blockTargetSec'> {
-  targetSetsStr: string;
+interface DraftSetRow {
+  id: string;
+  load: string;
+  value: string;
+}
+
+interface DraftItem extends Omit<RoutineItem, 'targetSets' | 'restSec' | 'blockTargetSec' | 'plannedSets'> {
   restSecStr: string;
   blockMinStr: string;
   holdPrepStr: string;
   holdTimerMode: 'countdown' | 'stopwatch';
+  sets: DraftSetRow[];
 }
 
 function toDraft(it: RoutineItem, exMap: Record<string, Exercise>): DraftItem {
   const ex = exMap[it.exerciseId];
+  const isSetBased = it.mode === 'reps' || it.mode === 'hold' || it.mode === 'complex';
+  let sets: DraftSetRow[] = [];
+
+  if (isSetBased) {
+    if (it.plannedSets && it.plannedSets.length > 0) {
+      sets = it.plannedSets.map((ps) => ({
+        id: uid('ps'),
+        load: ps.load ?? '',
+        value: ps.value ?? ''
+      }));
+    } else {
+      sets = Array.from({ length: Math.max(1, it.targetSets) }, () => ({
+        id: uid('ps'),
+        load: it.initialLoad ?? '',
+        value: it.initialValue ?? ''
+      }));
+    }
+  }
+
   return {
     id: it.id,
     exerciseId: it.exerciseId,
     exerciseName: it.exerciseName,
     mode: it.mode,
-    trackLoad: it.trackLoad,
-    targetSetsStr: String(it.targetSets),
+    trackLoad: ex ? ex.trackLoad : it.trackLoad,
     restSecStr: String(ex ? ex.defaultRestSec : it.restSec),
-    initialLoad: it.initialLoad,
-    initialValue: it.initialValue,
     blockMinStr: String(Math.round((it.blockTargetSec ?? 900) / 60)),
     holdPrepStr: ex?.holdPrepSec !== undefined ? String(ex.holdPrepSec) : '',
     holdTimerMode: ex?.holdTimerMode ?? 'countdown',
+    sets,
     recipe: it.recipe,
     cue: it.cue
   };
 }
 
 function fromDraft(d: DraftItem): RoutineItem {
-  const sets = Math.max(1, Math.min(30, parseInt(d.targetSetsStr, 10) || 1));
   const rest = Math.max(0, Math.min(600, parseInt(d.restSecStr, 10) || 0));
   const blockMin = Math.max(1, Math.min(180, parseInt(d.blockMinStr, 10) || 15));
+  const isSetBased = d.mode === 'reps' || d.mode === 'hold' || d.mode === 'complex';
+  const plannedSets: PlannedSet[] | undefined = isSetBased
+    ? d.sets.map((s) => ({
+        load: d.trackLoad ? s.load.trim() || undefined : undefined,
+        value: d.mode !== 'complex' ? s.value.trim() || undefined : undefined
+      }))
+    : undefined;
+
+  const firstLoad = plannedSets?.find((s) => s.load)?.load;
+  const firstVal = plannedSets?.find((s) => s.value)?.value;
+
   return {
     id: d.id,
     exerciseId: d.exerciseId,
     exerciseName: d.exerciseName,
     mode: d.mode,
     trackLoad: d.trackLoad,
-    targetSets: d.mode === 'time_block' || d.mode === 'cardio' ? 1 : sets,
+    targetSets: isSetBased ? Math.max(1, d.sets.length) : 1,
     restSec: d.mode === 'time_block' || d.mode === 'cardio' ? 0 : rest,
-    initialLoad: d.initialLoad?.trim() || undefined,
-    initialValue: d.initialValue?.trim() || undefined,
+    plannedSets,
+    initialLoad: firstLoad,
+    initialValue: firstVal,
     blockTargetSec: d.mode === 'time_block' ? blockMin * 60 : undefined,
     recipe: d.recipe,
     cue: d.cue
@@ -98,24 +133,41 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
     setPickerOpen(false);
     setPickerQuery('');
 
-    // Auto-fill initial suggestion from this exercise's most recent completed performance
-    const last = await getLastPerformance(ex.id, ex.defaultMode);
-    let suggestedSets = ex.defaultMode === 'time_block' || ex.defaultMode === 'cardio' ? 1 : 3;
-    let suggestedLoad: string | undefined;
-    let suggestedVal: string | undefined;
+    const isSetBased =
+      ex.defaultMode === 'reps' ||
+      ex.defaultMode === 'hold' ||
+      ex.defaultMode === 'complex';
+    let sets: DraftSetRow[] = [];
 
-    if (last && (ex.defaultMode === 'reps' || ex.defaultMode === 'hold') && last.sets) {
-      const done = last.sets.filter((s) => s.done);
-      if (done.length > 0) {
-        suggestedSets = done.length;
-        suggestedLoad = ex.trackLoad ? done[0].load || undefined : undefined;
-        suggestedVal = done[0].value || undefined;
+    if (isSetBased) {
+      // Auto-populate per-set draft from the most recent completed session
+      const last = await getLastPerformance(ex.id, ex.defaultMode);
+      if (last && (ex.defaultMode === 'reps' || ex.defaultMode === 'hold') && last.sets) {
+        const done = last.sets.filter((s) => s.done);
+        if (done.length > 0) {
+          sets = done.map((s) => ({
+            id: uid('ps'),
+            load: ex.trackLoad ? s.load || '' : '',
+            value: s.value || ''
+          }));
+        }
+      } else if (last && ex.defaultMode === 'complex' && last.rounds) {
+        const done = last.rounds.filter((r) => r.done);
+        if (done.length > 0) {
+          sets = done.map((r) => ({
+            id: uid('ps'),
+            load: ex.trackLoad ? r.load || '' : '',
+            value: ''
+          }));
+        }
       }
-    } else if (last && ex.defaultMode === 'complex' && last.rounds) {
-      const done = last.rounds.filter((r) => r.done);
-      if (done.length > 0) {
-        suggestedSets = done.length;
-        suggestedLoad = ex.trackLoad ? done[0].load || undefined : undefined;
+
+      if (sets.length === 0) {
+        sets = Array.from({ length: 3 }, () => ({
+          id: uid('ps'),
+          load: '',
+          value: ''
+        }));
       }
     }
 
@@ -127,13 +179,11 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
         exerciseName: ex.name,
         mode: ex.defaultMode,
         trackLoad: ex.trackLoad,
-        targetSetsStr: String(suggestedSets),
         restSecStr: String(ex.defaultRestSec),
-        initialLoad: suggestedLoad,
-        initialValue: suggestedVal,
         blockMinStr: String(Math.round((ex.defaultBlockSec ?? 900) / 60)),
         holdPrepStr: ex.holdPrepSec !== undefined ? String(ex.holdPrepSec) : '',
         holdTimerMode: ex.holdTimerMode ?? 'countdown',
+        sets,
         recipe: ex.defaultRecipe,
         cue: ex.cue
       }
@@ -142,6 +192,42 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
 
   const updateItem = (idx: number, patch: Partial<DraftItem>) => {
     setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
+  };
+
+  const handleAddDraftSet = (idx: number) => {
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const refLoad = [...item.sets].reverse().find((s) => s.load.trim())?.load ?? '';
+        const refVal = [...item.sets].reverse().find((s) => s.value.trim())?.value ?? '';
+        return {
+          ...item,
+          sets: [...item.sets, { id: uid('ps'), load: refLoad, value: refVal }]
+        };
+      })
+    );
+  };
+
+  const handleDeleteDraftSet = (itemIdx: number, setIdx: number) => {
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== itemIdx || item.sets.length <= 1) return item;
+        return { ...item, sets: item.sets.filter((_, si) => si !== setIdx) };
+      })
+    );
+  };
+
+  const handleCopyFirstToAll = (itemIdx: number) => {
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== itemIdx || item.sets.length <= 1) return item;
+        const first = item.sets[0];
+        return {
+          ...item,
+          sets: item.sets.map((s) => ({ ...s, load: first.load, value: first.value }))
+        };
+      })
+    );
   };
 
   const handleMove = (idx: number, dir: -1 | 1) => {
@@ -172,7 +258,9 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
             patch.holdPrepSec = Math.max(0, Math.min(60, parseInt(d.holdPrepStr, 10) || 0));
           }
         }
-        return Object.keys(patch).length > 0 ? db.exercises.update(d.exerciseId, patch) : Promise.resolve(0);
+        return Object.keys(patch).length > 0
+          ? db.exercises.update(d.exerciseId, patch)
+          : Promise.resolve(0);
       })
     );
 
@@ -235,35 +323,38 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
               </button>
             </div>
             <textarea
-              rows={6}
+              rows={5}
               value={memo}
               onChange={(e) => setMemo(e.target.value)}
               placeholder="例：【护具】裸腕即可&#10;【热身】开合跳60s + 手腕五步…"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-[#27272F] text-[13px] leading-relaxed text-[#E4E4E7] focus:outline-none focus:border-[#C8FF00] min-h-[150px] resize-y"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-[#27272F] text-[13px] leading-relaxed text-[#E4E4E7] focus:outline-none focus:border-[#C8FF00] min-h-[120px] resize-y"
             />
           </div>
         </div>
 
-        {/* Items list */}
-        <div className="space-y-2.5">
+        {/* Items list (Direct per-set planning!) */}
+        <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#A1A1AA]">
               训练动作（{items.length} 项）
             </span>
-            <span className="text-[11px] text-[#71717A]">开练时将直接预填此处计划值</span>
+            <span className="text-[11px] text-[#71717A]">支持每组独立重量与次数</span>
           </div>
 
           {items.map((it, idx) => {
-            const currSetsNum = parseInt(it.targetSetsStr, 10) || 1;
+            const isRepsOrHold = it.mode === 'reps' || it.mode === 'hold';
             return (
               <div
                 key={it.id}
-                className="p-3 rounded-xl bg-[#0E0E12] border border-[#22222A] space-y-2.5"
+                className="p-3 rounded-2xl bg-[#0E0E12] border border-[#22222A] space-y-2.5"
               >
+                {/* Item Header */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex items-center gap-2">
                     <span className="text-xs font-mono text-[#71717A]">{idx + 1}.</span>
-                    <span className="text-sm font-semibold truncate">{it.exerciseName}</span>
+                    <span className="text-sm font-bold text-[#F4F4F5] truncate">
+                      {it.exerciseName}
+                    </span>
                     <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#1E1E26] text-[#A1A1AA] shrink-0">
                       {MODE_LABELS[it.mode]}
                     </span>
@@ -293,126 +384,229 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
                   </div>
                 </div>
 
-                {/* Reps / Hold / Complex Planning Controls */}
-                {(it.mode === 'reps' || it.mode === 'hold' || it.mode === 'complex') && (
-                  <div className="grid grid-cols-2 gap-2 text-xs text-[#A1A1AA]">
-                    {/* Sets stepper + clearable input */}
-                    <div className="flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg bg-[#141418] border border-[#27272F]">
-                      <span className="shrink-0">{it.mode === 'complex' ? '轮数' : '组数'}</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateItem(idx, { targetSetsStr: String(Math.max(1, currSetsNum - 1)) })
-                          }
-                          className="w-6 h-6 rounded-md bg-[#1E1E26] flex items-center justify-center text-[#E4E4E7] active:scale-90"
-                        >
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <input
-                          inputMode="numeric"
-                          value={it.targetSetsStr}
-                          onChange={(e) =>
-                            updateItem(idx, { targetSetsStr: e.target.value.replace(/[^\d]/g, '') })
-                          }
-                          onBlur={() => {
-                            if (!it.targetSetsStr.trim()) updateItem(idx, { targetSetsStr: '1' });
-                          }}
-                          className="w-8 py-0.5 bg-transparent font-mono font-bold text-center text-[#F4F4F5] focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateItem(idx, { targetSetsStr: String(Math.min(30, currSetsNum + 1)) })
-                          }
-                          className="w-6 h-6 rounded-md bg-[#1E1E26] flex items-center justify-center text-[#E4E4E7] active:scale-90"
-                        >
-                          <Plus className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Rest seconds (clearable) */}
-                    <label className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141418] border border-[#27272F]">
-                      <span className="shrink-0">休息(s)</span>
+                {/* Compact Global Timing Bar (Rest + Hold Prep/Mode) */}
+                {(isRepsOrHold || it.mode === 'complex') && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#A1A1AA]">
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141418] border border-[#27272F]">
+                      <span>休(s)</span>
                       <input
                         inputMode="numeric"
                         value={it.restSecStr}
                         placeholder="0"
+                        onFocus={selectAllOnFocus}
                         onChange={(e) =>
                           updateItem(idx, { restSecStr: e.target.value.replace(/[^\d]/g, '') })
                         }
                         onBlur={() => {
                           if (!it.restSecStr.trim()) updateItem(idx, { restSecStr: '0' });
                         }}
-                        className="w-12 py-0.5 bg-transparent font-mono font-bold text-right text-[#F4F4F5] focus:outline-none"
+                        className="w-10 bg-transparent font-mono font-bold text-center text-[#F4F4F5] focus:outline-none"
                       />
                     </label>
 
-                    {/* Optional planned reps or hold seconds */}
-                    {(it.mode === 'reps' || it.mode === 'hold') && (
-                      <label className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141418] border border-[#27272F]">
-                        <span className="shrink-0">
-                          {it.mode === 'hold' ? '目标秒数' : '目标次数'}
+                    {it.mode === 'hold' && (
+                      <>
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141418] border border-[#27272F]">
+                          <span>准备(s)</span>
+                          <input
+                            inputMode="numeric"
+                            value={it.holdPrepStr}
+                            placeholder="5"
+                            onFocus={selectAllOnFocus}
+                            onChange={(e) =>
+                              updateItem(idx, {
+                                holdPrepStr: e.target.value.replace(/[^\d]/g, '')
+                              })
+                            }
+                            className="w-9 bg-transparent font-mono font-bold text-center text-[#FF9F0A] placeholder:text-[#52525B] focus:outline-none"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateItem(idx, {
+                              holdTimerMode:
+                                it.holdTimerMode === 'countdown' ? 'stopwatch' : 'countdown'
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg bg-[#141418] border border-[#27272F] font-semibold text-[#C8FF00]"
+                        >
+                          {it.holdTimerMode === 'countdown' ? '倒计时' : '正计时'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* Direct Per-Set Table for Reps / Hold */}
+                {isRepsOrHold && (
+                  <div className="space-y-1.5">
+                    <div
+                      className={`grid items-center gap-2 text-[11px] text-[#71717A] px-1 ${
+                        it.trackLoad
+                          ? 'grid-cols-[26px_1fr_1fr_32px]'
+                          : 'grid-cols-[26px_1fr_32px]'
+                      }`}
+                    >
+                      <span className="text-center">组</span>
+                      {it.trackLoad && <span className="text-center">重量(kg)</span>}
+                      <span className="text-center">
+                        {it.mode === 'hold' ? '秒数' : '次数'}
+                      </span>
+                      <span />
+                    </div>
+
+                    {it.sets.map((row, sIdx) => (
+                      <div
+                        key={row.id}
+                        className={`grid items-center gap-2 ${
+                          it.trackLoad
+                            ? 'grid-cols-[26px_1fr_1fr_32px]'
+                            : 'grid-cols-[26px_1fr_32px]'
+                        }`}
+                      >
+                        <span className="text-xs font-mono text-[#71717A] text-center">
+                          {sIdx + 1}
                         </span>
+
+                        {it.trackLoad && (
+                          <input
+                            inputMode="decimal"
+                            value={row.load}
+                            placeholder="kg"
+                            onFocus={selectAllOnFocus}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              updateItem(idx, {
+                                sets: it.sets.map((s, si) =>
+                                  si === sIdx ? { ...s, load: val } : s
+                                )
+                              });
+                            }}
+                            className="w-full py-2 px-2 rounded-lg bg-[#141418] border border-[#27272F] focus:border-[#C8FF00] focus:outline-none text-xs font-mono font-bold text-center text-[#C8FF00] placeholder:text-[#52525B]"
+                          />
+                        )}
+
                         <input
                           inputMode="decimal"
-                          value={it.initialValue ?? ''}
-                          placeholder="选填"
-                          onChange={(e) => updateItem(idx, { initialValue: e.target.value })}
-                          className="w-14 py-0.5 bg-transparent font-mono font-bold text-right text-[#C8FF00] placeholder:text-[#52525B] focus:outline-none"
+                          value={row.value}
+                          placeholder={it.mode === 'hold' ? '秒' : '次'}
+                          onFocus={selectAllOnFocus}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateItem(idx, {
+                              sets: it.sets.map((s, si) =>
+                                si === sIdx ? { ...s, value: val } : s
+                              )
+                            });
+                          }}
+                          className="w-full py-2 px-2 rounded-lg bg-[#141418] border border-[#27272F] focus:border-[#C8FF00] focus:outline-none text-xs font-mono font-bold text-center text-[#F4F4F5] placeholder:text-[#52525B]"
                         />
-                      </label>
-                    )}
 
-                    {/* Hold-specific per-exercise prep countdown */}
-                    {it.mode === 'hold' && (
-                      <label className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141418] border border-[#27272F]">
-                        <span className="shrink-0">准备(s)</span>
-                        <input
-                          inputMode="numeric"
-                          value={it.holdPrepStr}
-                          placeholder="如 5"
-                          onChange={(e) =>
-                            updateItem(idx, { holdPrepStr: e.target.value.replace(/[^\d]/g, '') })
-                          }
-                          className="w-14 py-0.5 bg-transparent font-mono font-bold text-right text-[#FF9F0A] placeholder:text-[#52525B] focus:outline-none"
-                        />
-                      </label>
-                    )}
+                        <button
+                          type="button"
+                          disabled={it.sets.length <= 1}
+                          onClick={() => handleDeleteDraftSet(idx, sIdx)}
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
+                            it.sets.length <= 1
+                              ? 'text-[#2C2C35] cursor-not-allowed'
+                              : 'text-[#71717A] hover:text-[#FF453A] hover:bg-[#FF453A]/10'
+                          }`}
+                          aria-label="删除此组"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
 
-                    {/* Hold-specific timer direction toggle */}
-                    {it.mode === 'hold' && (
+                    <div className="flex items-center gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() =>
-                          updateItem(idx, {
-                            holdTimerMode:
-                              it.holdTimerMode === 'countdown' ? 'stopwatch' : 'countdown'
-                          })
-                        }
-                        className="col-span-2 flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#141418] border border-[#27272F] text-xs"
+                        onClick={() => handleAddDraftSet(idx)}
+                        className="flex-1 py-2 rounded-lg bg-[#1A1A21] hover:bg-[#23232D] text-xs font-semibold text-[#E4E4E7]"
                       >
-                        <span className="text-[#A1A1AA]">点 ▶ 计时方式（点击切换）</span>
-                        <span className="font-semibold text-[#C8FF00]">
-                          {it.holdTimerMode === 'countdown' ? '倒计时（自动进休息）' : '正计时（测极限）'}
-                        </span>
+                        + 加一组
                       </button>
-                    )}
+                      {it.sets.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyFirstToAll(idx)}
+                          className="px-3 py-2 rounded-lg bg-[#1A1A21] hover:bg-[#23232D] text-xs text-[#A1A1AA] hover:text-[#C8FF00]"
+                        >
+                          全同第1组
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
-                    {/* Optional planned weight (kg) when trackLoad is true */}
-                    {it.trackLoad && (
-                      <label className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141418] border border-[#27272F]">
-                        <span className="shrink-0">重量(kg)</span>
-                        <input
-                          inputMode="decimal"
-                          value={it.initialLoad ?? ''}
-                          placeholder="选填"
-                          onChange={(e) => updateItem(idx, { initialLoad: e.target.value })}
-                          className="w-14 py-0.5 bg-transparent font-mono font-bold text-right text-[#C8FF00] placeholder:text-[#52525B] focus:outline-none"
-                        />
-                      </label>
+                {/* Direct Per-Round Table for Complex */}
+                {it.mode === 'complex' && (
+                  <div className="space-y-1.5">
+                    {it.recipe && it.recipe.length > 0 && (
+                      <div className="text-xs font-mono text-[#71717A] px-1">
+                        {it.recipe.join(' → ')}
+                      </div>
                     )}
+                    {it.sets.map((row, sIdx) => (
+                      <div
+                        key={row.id}
+                        className={`grid items-center gap-2 ${
+                          it.trackLoad ? 'grid-cols-[34px_1fr_32px]' : 'grid-cols-[1fr_32px]'
+                        }`}
+                      >
+                        <span className="text-xs font-mono text-[#71717A]">
+                          第 {sIdx + 1} 轮
+                        </span>
+                        {it.trackLoad && (
+                          <input
+                            inputMode="decimal"
+                            value={row.load}
+                            placeholder="重量(kg)"
+                            onFocus={selectAllOnFocus}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              updateItem(idx, {
+                                sets: it.sets.map((s, si) =>
+                                  si === sIdx ? { ...s, load: val } : s
+                                )
+                              });
+                            }}
+                            className="w-full py-1.5 px-2 rounded-lg bg-[#141418] border border-[#27272F] focus:border-[#C8FF00] focus:outline-none text-xs font-mono font-bold text-center text-[#C8FF00] placeholder:text-[#52525B]"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          disabled={it.sets.length <= 1}
+                          onClick={() => handleDeleteDraftSet(idx, sIdx)}
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                            it.sets.length <= 1
+                              ? 'text-[#2C2C35]'
+                              : 'text-[#71717A] hover:text-[#FF453A]'
+                          }`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleAddDraftSet(idx)}
+                        className="flex-1 py-2 rounded-lg bg-[#1A1A21] hover:bg-[#23232D] text-xs font-semibold text-[#E4E4E7]"
+                      >
+                        + 加一轮
+                      </button>
+                      {it.trackLoad && it.sets.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyFirstToAll(idx)}
+                          className="px-3 py-2 rounded-lg bg-[#1A1A21] hover:bg-[#23232D] text-xs text-[#A1A1AA] hover:text-[#C8FF00]"
+                        >
+                          全同第1轮
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -423,6 +617,7 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
                     <input
                       inputMode="numeric"
                       value={it.blockMinStr}
+                      onFocus={selectAllOnFocus}
                       onChange={(e) =>
                         updateItem(idx, { blockMinStr: e.target.value.replace(/[^\d]/g, '') })
                       }
@@ -541,7 +736,7 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
           forceComplex={createExOpen.forceComplex}
           onSave={async (ex) => {
             await db.exercises.put(ex);
-            addExerciseItem(ex);
+            await addExerciseItem(ex);
             setCreateExOpen(null);
           }}
           onClose={() => setCreateExOpen(null)}

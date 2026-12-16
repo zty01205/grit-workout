@@ -34,6 +34,7 @@ import { HoldTimerModal } from './HoldTimerModal';
 import { RestTimerBar } from './RestTimerBar';
 import { ExerciseModal } from './ExerciseModal';
 import { useBackHandler } from '../utils/backStack';
+import { selectAllOnFocus } from '../utils/input';
 
 interface WorkoutViewProps {
   workout: ActiveWorkoutState;
@@ -743,6 +744,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                             inputMode="decimal"
                             value={s.load}
                             placeholder="kg"
+                            onFocus={selectAllOnFocus}
                             onChange={(e) => {
                               const val = e.target.value;
                               updateEntry(idx, (ent) => ({
@@ -760,6 +762,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                           inputMode="decimal"
                           value={s.value}
                           placeholder={entry.mode === 'hold' ? '秒' : '次'}
+                          onFocus={selectAllOnFocus}
                           onChange={(e) => {
                             const val = e.target.value;
                             updateEntry(idx, (ent) => ({
@@ -866,6 +869,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
 
                         <input
                           value={r.summary}
+                          onFocus={selectAllOnFocus}
                           onChange={(e) => {
                             const val = e.target.value;
                             updateEntry(idx, (ent) => ({
@@ -883,6 +887,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                             inputMode="decimal"
                             value={r.load}
                             placeholder="kg"
+                            onFocus={selectAllOnFocus}
                             onChange={(e) => {
                               const val = e.target.value;
                               updateEntry(idx, (ent) => ({
@@ -1142,6 +1147,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                           inputMode="decimal"
                           value={c.durationMin}
                           placeholder="30"
+                          onFocus={selectAllOnFocus}
                           onChange={(e) => {
                             const val = e.target.value;
                             updateEntry(idx, (ent) => ({
@@ -1162,6 +1168,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                           inputMode="decimal"
                           value={c.distanceKm}
                           placeholder="选填"
+                          onFocus={selectAllOnFocus}
                           onChange={(e) => {
                             const val = e.target.value;
                             updateEntry(idx, (ent) => ({
@@ -1406,6 +1413,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                     inputMode="numeric"
                     value={holdConfigPrepInput}
                     placeholder="秒"
+                    onFocus={selectAllOnFocus}
                     onChange={(e) => {
                       const raw = e.target.value.replace(/[^\d]/g, '');
                       setHoldConfigPrepInput(raw);
@@ -1473,11 +1481,10 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
 
               <div className="flex items-center gap-2">
                 <input
-                  type="number"
-                  min={0}
-                  max={600}
+                  inputMode="numeric"
                   value={customRestInput}
-                  onChange={(e) => setCustomRestInput(e.target.value)}
+                  onFocus={selectAllOnFocus}
+                  onChange={(e) => setCustomRestInput(e.target.value.replace(/[^\d]/g, ''))}
                   placeholder="自定义秒数"
                   className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-[#27272F] text-sm font-mono text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
                 />

@@ -3,6 +3,7 @@ import { X, Plus, Trash2 } from 'lucide-react';
 import type { Exercise, ExerciseMode } from '../types';
 import { uid } from '../db/database';
 import { useBackHandler } from '../utils/backStack';
+import { selectAllOnFocus } from '../utils/input';
 
 interface ExerciseModalProps {
   initial?: Exercise | null;
@@ -299,6 +300,7 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
                       inputMode="numeric"
                       value={holdPrepStr}
                       placeholder="秒"
+                      onFocus={selectAllOnFocus}
                       onChange={(e) => setHoldPrepStr(e.target.value.replace(/[^\d]/g, ''))}
                       className="w-14 py-2 px-1.5 rounded-lg bg-[#09090B] border border-[#27272F] text-xs font-mono text-center text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
                     />
@@ -329,11 +331,10 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
                 </button>
               ))}
               <input
-                type="number"
-                min={1}
-                max={180}
+                inputMode="numeric"
                 value={blockMin}
-                onChange={(e) => setBlockMin(e.target.value)}
+                onFocus={selectAllOnFocus}
+                onChange={(e) => setBlockMin(e.target.value.replace(/[^\d]/g, ''))}
                 className="w-20 px-3 py-2 rounded-xl bg-[#09090B] border border-[#27272F] text-sm font-mono text-center text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
               />
             </div>

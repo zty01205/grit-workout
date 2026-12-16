@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Settings2 } from 'lucide-react';
 import { playCompleteBeep, playGoBeep, playTickBeep, primeAudio } from '../utils/audio';
 import { useBackHandler } from '../utils/backStack';
+import { selectAllOnFocus } from '../utils/input';
 
 interface HoldTimerModalProps {
   exerciseName: string;
@@ -232,6 +233,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
                       inputMode="numeric"
                       value={targetInput}
                       placeholder="15"
+                      onFocus={selectAllOnFocus}
                       onChange={(e) => setTargetInput(e.target.value.replace(/[^\d]/g, ''))}
                       className="w-28 py-2 rounded-2xl bg-[#09090B] border border-[#2C2C35] focus:border-[#C8FF00] focus:outline-none font-mono text-4xl font-bold tabular-nums text-center text-[#F4F4F5]"
                     />
@@ -275,6 +277,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
                   inputMode="numeric"
                   value={prepInput}
                   placeholder="秒"
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => {
                     const raw = e.target.value.replace(/[^\d]/g, '');
                     setPrepInput(raw);

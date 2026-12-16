@@ -3,9 +3,23 @@ import { formatLoadDisplay } from './export';
 import type {
   Exercise,
   ExerciseMode,
+  PlannedSet,
   RoutineItem,
   SessionEntry
 } from '../types';
+
+export function getNormalizedPlannedSets(item: RoutineItem): PlannedSet[] {
+  if (item.plannedSets && item.plannedSets.length > 0) {
+    return item.plannedSets.map((ps) => ({
+      load: item.trackLoad ? ps.load?.trim() || undefined : undefined,
+      value: item.mode !== 'complex' ? ps.value?.trim() || undefined : undefined
+    }));
+  }
+  return Array.from({ length: Math.max(1, item.targetSets) }, () => ({
+    load: item.trackLoad ? item.initialLoad?.trim() || undefined : undefined,
+    value: item.mode !== 'complex' ? item.initialValue?.trim() || undefined : undefined
+  }));
+}
 
 export async function buildEntryFromExercise(
   ex: Exercise,
@@ -13,7 +27,12 @@ export async function buildEntryFromExercise(
 ): Promise<SessionEntry> {
   const mode: ExerciseMode = overrides?.mode ?? ex.defaultMode;
   const trackLoad = overrides?.trackLoad ?? ex.trackLoad;
-  const targetSets = overrides?.targetSets ?? (mode === 'time_block' || mode === 'cardio' ? 1 : 3);
+  const plannedArr = overrides?.plannedSets;
+  const targetSets =
+    plannedArr && plannedArr.length > 0
+      ? plannedArr.length
+      : overrides?.targetSets ?? (mode === 'time_block' || mode === 'cardio' ? 1 : 3);
+
   // Rest duration is globally bound to the exercise itself
   const restSec =
     mode === 'time_block' || mode === 'cardio' ? 0 : ex.defaultRestSec;
@@ -26,13 +45,14 @@ export async function buildEntryFromExercise(
 
   if (mode === 'reps' || mode === 'hold') {
     const prevSets = last?.sets?.filter((s) => s.done) ?? [];
-    const plannedLoad = overrides?.initialLoad?.trim() ?? '';
-    const plannedVal = overrides?.initialValue?.trim() ?? '';
 
     const sets = Array.from({ length: Math.max(1, targetSets) }, (_, i) => {
       const ref = prevSets[i] ?? prevSets[prevSets.length - 1];
-      // If started from a routine with planned values, respect the plan 100%;
-      // otherwise gracefully fall back to last actual performance.
+      const ps = plannedArr?.[i];
+      const plannedLoad = (ps?.load ?? overrides?.initialLoad ?? '').trim();
+      const plannedVal = (ps?.value ?? overrides?.initialValue ?? '').trim();
+
+      // Respect per-set routine plan 100%; fall back to last actual performance if blank
       const inputLoad =
         hasRoutinePlan && plannedLoad ? plannedLoad : ref?.load ?? '';
       const inputVal =
@@ -77,10 +97,11 @@ export async function buildEntryFromExercise(
       })
       .join(' / ');
     const prevRounds = last?.rounds?.filter((r) => r.done) ?? [];
-    const plannedLoad = overrides?.initialLoad?.trim() ?? '';
 
     const rounds = Array.from({ length: Math.max(1, targetSets) }, (_, i) => {
       const ref = prevRounds[i] ?? prevRounds[prevRounds.length - 1];
+      const ps = plannedArr?.[i];
+      const plannedLoad = (ps?.load ?? overrides?.initialLoad ?? '').trim();
       const inputLoad =
         hasRoutinePlan && plannedLoad ? plannedLoad : ref?.load ?? '';
       const refLoadFmt = formatLoadDisplay(ref?.load);
@@ -150,34 +171,26 @@ export async function buildEntryFromExercise(
   };
 }
 
-function getRepresentativeLoadAndValue(entry: SessionEntry): {
-  load?: string;
-  value?: string;
-} {
+function entryToPlannedSets(entry: SessionEntry): PlannedSet[] | undefined {
   if ((entry.mode === 'reps' || entry.mode === 'hold') && entry.sets?.length) {
-    const done = entry.sets.filter((s) => s.done);
-    const pool = done.length ? done : entry.sets;
-    const firstLoad = pool.find((s) => s.load.trim())?.load.trim();
-    const firstVal = pool.find((s) => s.value.trim())?.value.trim();
-    return {
-      load: entry.trackLoad ? firstLoad : undefined,
-      value: firstVal
-    };
+    return entry.sets.map((s) => ({
+      load: entry.trackLoad ? s.load.trim() || undefined : undefined,
+      value: s.value.trim() || undefined
+    }));
   }
   if (entry.mode === 'complex' && entry.rounds?.length) {
-    const done = entry.rounds.filter((r) => r.done);
-    const pool = done.length ? done : entry.rounds;
-    const firstLoad = pool.find((r) => r.load.trim())?.load.trim();
-    return {
-      load: entry.trackLoad ? firstLoad : undefined
-    };
+    return entry.rounds.map((r) => ({
+      load: entry.trackLoad ? r.load.trim() || undefined : undefined
+    }));
   }
-  return {};
+  return undefined;
 }
 
 export function entriesToRoutineItems(entries: SessionEntry[]): RoutineItem[] {
   return entries.map((e) => {
-    const rep = getRepresentativeLoadAndValue(e);
+    const plannedSets = entryToPlannedSets(e);
+    const firstLoad = plannedSets?.find((s) => s.load)?.load;
+    const firstVal = plannedSets?.find((s) => s.value)?.value;
     return {
       id: uid('ri'),
       exerciseId: e.exerciseId,
@@ -191,8 +204,9 @@ export function entriesToRoutineItems(entries: SessionEntry[]): RoutineItem[] {
           ? e.sets?.length || 3
           : 1,
       restSec: e.restSec,
-      initialLoad: rep.load,
-      initialValue: rep.value,
+      plannedSets,
+      initialLoad: firstLoad,
+      initialValue: firstVal,
       blockTargetSec: e.timeBlock?.targetSec,
       recipe: e.recipe,
       cue: e.cue
@@ -231,6 +245,7 @@ export function detectSkeletonDiff(
     }
     if (o.mode !== c.mode) {
       diffs.push(`${c.exerciseName}：切换记录模式`);
+      continue;
     }
     if (o.trackLoad !== c.trackLoad) {
       diffs.push(`${c.exerciseName}：${c.trackLoad ? '显示' : '隐藏'}重量(kg)列`);
@@ -245,26 +260,26 @@ export function detectSkeletonDiff(
       diffs.push(
         `${c.exerciseName}：${o.targetSets} → ${currSets} ${c.mode === 'complex' ? '轮' : '组'}`
       );
+      continue;
     }
 
-    // Also check if completed load / reps / sec changed vs planned values
+    // Compare per-set planned load / reps / sec against actual completed session
     const hasCompleted =
       c.sets?.some((s) => s.done) || c.rounds?.some((r) => r.done);
-    if (hasCompleted) {
-      const rep = getRepresentativeLoadAndValue(c);
-      const origLoad = (o.initialLoad ?? '').trim();
-      const origVal = (o.initialValue ?? '').trim();
-      const nextLoad = (rep.load ?? '').trim();
-      const nextVal = (rep.value ?? '').trim();
-      if (c.trackLoad && nextLoad && nextLoad !== origLoad) {
-        diffs.push(
-          `${c.exerciseName}：重量 ${origLoad ? formatLoadDisplay(origLoad) + ' → ' : ''}${formatLoadDisplay(nextLoad)}`
-        );
-      } else if (nextVal && nextVal !== origVal) {
-        const unit = c.mode === 'hold' ? 's' : '次';
-        diffs.push(
-          `${c.exerciseName}：${origVal ? origVal + unit + ' → ' : ''}${nextVal}${unit}`
-        );
+    if (hasCompleted && (c.mode === 'reps' || c.mode === 'hold' || c.mode === 'complex')) {
+      const origPlan = getNormalizedPlannedSets(o);
+      const nextPlan = entryToPlannedSets(c) ?? [];
+      let changed = false;
+      for (let k = 0; k < nextPlan.length; k++) {
+        const a = origPlan[k];
+        const b = nextPlan[k];
+        if ((a?.load ?? '') !== (b?.load ?? '') || (a?.value ?? '') !== (b?.value ?? '')) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) {
+        diffs.push(`${c.exerciseName}：各组重量/次数已更新`);
       }
     }
   }
