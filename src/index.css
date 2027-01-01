@@ -52,3 +52,83 @@
 .animate-slide-up {
   animation: slideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+/* One shared set grid for planning and logging, including narrow phones. */
+.quick-start, .routine-list button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  transition: background-color .15s, transform .15s;
+}
+.quick-start {
+  background: #c8ff00;
+  color: #0e1106;
+  padding: 15px;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 700;
+  border-radius: 15px;
+}
+.quick-start:active { transform: scale(.985); }
+.routine-list {
+  margin-top: -9px;
+  background: #151519;
+  padding-inline: 16px;
+  border-radius: 18px;
+  border: 1px solid #232329;
+}
+.routine-list button { text-align: left; padding: 15px 0; }
+.routine-list button + button { border-top: 1px solid #29292f; }
+.routine-list button:is(:hover,:focus-visible) strong { color: #c8ff00; }
+.plan-card input[aria-label], .set-line input {
+  min-width: 0;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid #303039;
+  background: #1c1c22;
+  font: 600 16px/1.3 ui-monospace, monospace;
+  color: #f5f5f7;
+  font-variant-numeric: tabular-nums;
+}
+.plan-card input:focus, .set-line input:focus { border-color: #c8ff00; }
+.set-table { --values: minmax(0, 1fr); }
+.work-card { scroll-margin-block: 84px 132px; }
+.set-table.weighted { --values: minmax(0, 1fr) minmax(0, 1fr); }
+.set-table.weighted.circuit { --values: minmax(0, 1.55fr) minmax(0, 1fr); }
+.circuit input { font-size: 14px; padding-inline: 4px; text-align: center; }
+.set-line {
+  display: grid;
+  grid-template-columns: 26px var(--values) 44px;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 4px 0;
+}
+.hold .set-line { grid-template-columns: 26px var(--values) 42px 44px; }
+.set-line button { height: 42px; border-radius: 11px; }
+.set-heading { color: #a8a8b4; font-size: 12px; }
+.set-line.done input { color: #c5c7cf; background: #141418; border-color: transparent; }
+.set-line.done button[aria-label="计秒"] { color: #a2a2ab; background: transparent; }
+.set-line input[aria-invalid=true] { border-color: #ff9976; }
+.field-error { color: #ffad93; font-size: 13px; margin-bottom: 6px; }
+.change-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #0f0f13;
+  border: 1px solid #292930;
+  font-size: 14px;
+  cursor: pointer;
+}
+.change-option:has(input:checked) { background: #1c2014; border-color: #58652a; }
+.change-option input { width: 20px; height: 20px; flex-shrink: 0; accent-color: #c8ff00; }
+.plan-card button[disabled] { visibility: hidden; }
+@media(max-width: 360px) {
+  .work-card { padding: 12px; }
+  .set-line { gap: 5px; }
+}
+button:enabled { cursor: pointer; }
+button:focus-visible, summary:focus-visible { outline: 2px solid #c8ff00; outline-offset: 2px; }

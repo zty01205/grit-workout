@@ -11,6 +11,7 @@ export function formatDateISO(ts: number): string {
 }
 
 export function formatDurationHM(sec: number): string {
+  if (sec < 60) return Math.floor(sec) + ' 秒';
   const mins = Math.round(sec / 60);
   if (mins < 60) return `${mins} 分钟`;
   const h = Math.floor(mins / 60);
@@ -61,6 +62,11 @@ export function formatLoadDisplay(raw?: string): string {
 }
 
 export function summarizeEntryPerformance(entry: SessionEntry): string {
+  if (entry.sets?.some(s => s.done) && entry.sets.some(s => !s.done)) {
+    return entry.sets.map((s,i) => s.done ? '第 ' + (i+1) + ' 组 ' +
+      [entry.trackLoad && formatLoadDisplay(s.load), s.value + (entry.mode === 'hold' ? ' 秒' : ' 次')].filter(Boolean).join(' × ') : ''
+    ).filter(Boolean).join(' / ');
+  }
   if (entry.mode === 'reps' && entry.sets) {
     const done = entry.sets.filter((s) => s.done);
     if (!done.length) return '未完成（跳过）';
@@ -95,6 +101,11 @@ export function summarizeEntryPerformance(entry: SessionEntry): string {
     const done = entry.rounds.filter((r) => r.done);
     if (!done.length) return '未完成（跳过）';
     const recipeText = entry.recipe?.length ? `[${entry.recipe.join(' → ')}] ` : '';
+    if (done.length !== entry.rounds.length || done.some(r => r.load !== done[0].load)) {
+      return recipeText + entry.rounds.map((r,i) => r.done ? [
+        '第 ' + (i+1) + ' 轮', entry.trackLoad && formatLoadDisplay(r.load), r.summary
+      ].filter(Boolean).join(' · ') : '').filter(Boolean).join(' | ');
+    }
     const ld = formatLoadDisplay(done[0].load);
     const load = entry.trackLoad && ld ? `${ld} · ` : '';
     return `${recipeText}${load}${done.length} 轮（${done.map((r) => r.summary).join(' | ')}）`;
@@ -102,7 +113,7 @@ export function summarizeEntryPerformance(entry: SessionEntry): string {
   if (entry.mode === 'time_block' && entry.timeBlock) {
     const b = entry.timeBlock;
     if (!b.done) return '未完成（跳过）';
-    const parts: string[] = [`时长 ${formatMS(b.elapsedSec || b.targetSec)}`];
+    const parts: string[] = b.elapsedSec ? [`时长 ${formatMS(b.elapsedSec)}`] : [];
     if (b.rounds > 0) parts.push(`${b.rounds} 轮/次`);
     if (b.best.trim()) parts.push(`最佳 ${b.best.trim()}`);
     if (b.note.trim()) parts.push(`备注：${b.note.trim()}`);
@@ -112,7 +123,8 @@ export function summarizeEntryPerformance(entry: SessionEntry): string {
     const c = entry.cardio;
     if (!c.done) return '未完成（跳过）';
     const parts: string[] = [];
-    if (c.durationMin) parts.push(`${c.durationMin} 分钟`);
+    if (c.durationSec != null) parts.push(c.durationSec < 60 ? c.durationSec + ' 秒' : formatHMS(c.durationSec));
+    else if (c.durationMin) parts.push(`${c.durationMin} 分钟`);
     if (c.distanceKm) {
       const pace = calculatePace(c.durationMin, c.distanceKm);
       parts.push(`${c.distanceKm} km${pace ? ` (${pace})` : ''}`);
@@ -159,12 +171,12 @@ export function getEntryBestMetric(entry: SessionEntry): { score: number; label:
   }
   if (entry.mode === 'time_block' && entry.timeBlock?.done) {
     const b = entry.timeBlock;
-    const bestNum = extractNumericLoad(b.best) ?? b.rounds ?? Math.round((b.elapsedSec || b.targetSec) / 60);
+    const bestNum = extractNumericLoad(b.best) ?? (b.rounds || b.elapsedSec);
     const label = b.best.trim()
       ? `最佳 ${b.best.trim()}`
       : b.rounds > 0
       ? `${b.rounds} 轮`
-      : formatMS(b.elapsedSec || b.targetSec);
+      : formatMS(b.elapsedSec);
     return { score: bestNum, label };
   }
   if (entry.mode === 'complex' && entry.rounds) {
@@ -178,7 +190,7 @@ export function getEntryBestMetric(entry: SessionEntry): { score: number; label:
     const c = entry.cardio;
     const km = parseFloat(c.distanceKm) || 0;
     const mins = parseFloat(c.durationMin) || 0;
-    const label = km > 0 ? `${km} km / ${mins}m` : `${mins}m${c.param ? ` · ${c.param}` : ''}`;
+    const label = summarizeEntryPerformance(entry);
     return { score: km > 0 ? km : mins, label };
   }
   return null;
@@ -191,6 +203,7 @@ export function generateMarkdownReport(
 ): string {
   const now = Date.now();
   const filtered = sessions
+    .filter(s => s.entries.some(e => e.sets?.some(r => r.done) || e.rounds?.some(r => r.done) || e.cardio?.done || e.timeBlock?.done))
     .filter((s) => (rangeDays === 'all' ? true : now - s.startedAt <= rangeDays * 86400 * 1000))
     .sort((a, b) => b.startedAt - a.startedAt);
 
@@ -201,7 +214,8 @@ export function generateMarkdownReport(
   const oldest = filtered[filtered.length - 1];
   const newest = filtered[0];
   const totalSec = filtered.reduce((acc, s) => acc + (s.durationSec || 0), 0);
-  const spanDays = Math.max(1, Math.ceil((newest.startedAt - oldest.startedAt) / 86400000) + 1);
+  const coverage = (now - oldest.startedAt) / 86400000;
+  const spanDays = rangeDays === 'all' ? Math.floor(coverage) + 1 : rangeDays;
   const perWeek = ((filtered.length / spanDays) * 7).toFixed(1);
 
   // Aggregate per-exercise progress
@@ -249,7 +263,8 @@ export function generateMarkdownReport(
   lines.push(`# GRIT 训练复盘报告（${rangeTitle} · ${formatDateISO(oldest.startedAt)} 至 ${formatDateISO(newest.startedAt)}）`);
   lines.push('');
   lines.push('## 一、周期概览');
-  lines.push(`- 训练次数：**${filtered.length} 次**（平均约 **${perWeek} 次/周**）`);
+  lines.push(`- 训练次数：**${filtered.length} 次**` +
+    (coverage >= 7 ? `（按 ${spanDays} 天计算，平均 **${perWeek} 次/周**）` : ''));
   lines.push(`- 累计训练时长：**${formatDurationHM(totalSec)}**`);
   lines.push('');
 

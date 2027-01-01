@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BarChart3, List, Zap } from 'lucide-react';
@@ -17,6 +17,7 @@ type TabKey = 'train' | 'history' | 'library';
 
 export function App() {
   const [tab, setTab] = useState<TabKey>('train');
+  const [savedAt, setSavedAt] = useState<number>();
   const tabRef = useRef<TabKey>(tab);
   tabRef.current = tab;
   const [exitToastVisible, setExitToastVisible] = useState(false);
@@ -24,11 +25,28 @@ export function App() {
   const [activeWorkout, setActiveWorkout] = useState<ActiveWorkoutState | null>(() => {
     try {
       const raw = localStorage.getItem(ACTIVE_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as ActiveWorkoutState) : null;
+      if (!raw) return null;
+      const state = JSON.parse(raw) as ActiveWorkoutState;
+      // Older drafts did not identify the plan row behind each set.
+      if (state.originalItemsSnapshot && !state.entries.some(e => e.routineItemId) && !state.version) {
+        const remaining = [...state.originalItemsSnapshot];
+        for (const e of state.entries) {
+          const index = remaining.findIndex(it => it.exerciseId === e.exerciseId);
+          if (index < 0) continue;
+          const [item] = remaining.splice(index,1);
+          e.routineItemId = item.id;
+          (e.sets ?? e.rounds)?.forEach((r,i) => { if (i < item.targetSets) r.planIndex = i; });
+        }
+      }
+      return { ...state, version: 2 };
     } catch {
       return null;
     }
   });
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab, activeWorkout?.startedAt]);
 
   useEffect(() => {
     ensureSettings();
@@ -105,7 +123,6 @@ export function App() {
           defaultRestSec: item.restSec,
           defaultBlockSec: item.blockTargetSec,
           defaultRecipe: item.recipe,
-          cue: item.cue,
           createdAt: Date.now(),
           lastUsedAt: Date.now()
         };
@@ -114,9 +131,9 @@ export function App() {
     );
 
     setActiveWorkout({
+      version: 2,
       routineId: routine.id,
       routineName: routine.name,
-      memo: routine.memo,
       startedAt: Date.now(),
       originalItemsSnapshot: routine.items,
       entries
@@ -138,7 +155,9 @@ export function App() {
         exercises={exercises}
         settings={settings}
         onChange={setActiveWorkout}
-        onFinish={() => {
+        sessions={sessions}
+        onFinish={(session) => {
+          setSavedAt(session.startedAt);
           setActiveWorkout(null);
           setTab('history');
         }}
@@ -158,7 +177,7 @@ export function App() {
         />
       )}
 
-      {tab === 'history' && <HistoryTab sessions={sessions} />}
+      {tab === 'history' && <HistoryTab sessions={sessions} savedAt={savedAt} />}
 
       {tab === 'library' && (
         <LibraryTab exercises={exercises} sessions={sessions} settings={settings} />
@@ -189,7 +208,7 @@ export function App() {
 
           <button
             type="button"
-            onClick={() => setTab('history')}
+            onClick={() => { setSavedAt(undefined); setTab('history'); }}
             className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold transition ${
               tab === 'history' ? 'text-[#C8FF00]' : 'text-[#71717A] hover:text-[#A1A1AA]'
             }`}

@@ -1,8 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Pencil,
   Play,
   Plus,
@@ -10,9 +8,9 @@ import {
   X,
   Zap
 } from 'lucide-react';
-import { db, getLastPerformance } from '../db/database';
+import { db } from '../db/database';
 import { loadPersonalSchedulePreset } from '../db/presets';
-import type { Exercise, PlannedSet, Routine, RoutineItem } from '../types';
+import type { Exercise, Routine, RoutineItem } from '../types';
 import { formatLoadDisplay } from '../utils/export';
 import { getNormalizedPlannedSets } from '../utils/workoutBuilder';
 import { useBackHandler } from '../utils/backStack';
@@ -25,17 +23,15 @@ interface GroupedPreviewRun {
 }
 
 function groupPlannedRuns(
-  item: RoutineItem,
-  fallbackSets?: PlannedSet[]
+  item: RoutineItem
 ): GroupedPreviewRun[] {
   const plan = getNormalizedPlannedSets(item);
   const runs: GroupedPreviewRun[] = [];
   for (let i = 0; i < plan.length; i++) {
-    const fb = fallbackSets?.[i] ?? fallbackSets?.[fallbackSets.length - 1];
     const load = item.trackLoad
-      ? formatLoadDisplay(plan[i].load || fb?.load)
+      ? formatLoadDisplay(plan[i].load)
       : '';
-    const val = item.mode !== 'complex' ? plan[i].value || fb?.value || '' : '';
+    const val = item.mode !== 'complex' ? plan[i].value || '' : '';
     const prev = runs[runs.length - 1];
     if (prev && prev.load === load && prev.val === val) {
       prev.count += 1;
@@ -55,7 +51,8 @@ interface TrainTabProps {
 
 function formatLastAgo(ts?: number): string {
   if (!ts) return '尚未练过';
-  const days = Math.floor((Date.now() - ts) / 86400000);
+  const day = (d: Date) => Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());
+  const days = (day(new Date()) - day(new Date(ts))) / 86400000;
   if (days === 0) return '今天练过';
   if (days === 1) return '昨天练过';
   return `${days} 天前`;
@@ -68,10 +65,6 @@ export const TrainTab: React.FC<TrainTabProps> = ({
   onStartBlank
 }) => {
   const [previewRoutineId, setPreviewRoutineId] = useState<string | null>(null);
-  const [previewMemoExpanded, setPreviewMemoExpanded] = useState(false);
-  const [previewFallbackMap, setPreviewFallbackMap] = useState<
-    Record<string, PlannedSet[]>
-  >({});
   const [editingRoutine, setEditingRoutine] = useState<Routine | null | 'new'>(null);
   const [loadingPreset, setLoadingPreset] = useState(false);
 
@@ -80,54 +73,6 @@ export const TrainTab: React.FC<TrainTabProps> = ({
     : null;
 
   useBackHandler(!!previewRoutine, () => setPreviewRoutineId(null), 10);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!previewRoutine) {
-      setPreviewFallbackMap({});
-      return;
-    }
-    (async () => {
-      const entries = await Promise.all(
-        previewRoutine.items.map(async (item) => {
-          const plan = getNormalizedPlannedSets(item);
-          const anyMissing = plan.some(
-            (p) =>
-              (item.trackLoad && !p.load) ||
-              ((item.mode === 'reps' || item.mode === 'hold') && !p.value)
-          );
-          if (!anyMissing) return [item.id, []] as const;
-
-          const last = await getLastPerformance(item.exerciseId, item.mode);
-          if (last?.sets?.length) {
-            const done = last.sets.filter((s) => s.done);
-            if (done.length > 0) {
-              return [
-                item.id,
-                done.map((s) => ({ load: s.load || undefined, value: s.value || undefined }))
-              ] as const;
-            }
-          }
-          if (last?.rounds?.length) {
-            const done = last.rounds.filter((r) => r.done);
-            if (done.length > 0) {
-              return [
-                item.id,
-                done.map((r) => ({ load: r.load || undefined }))
-              ] as const;
-            }
-          }
-          return [item.id, []] as const;
-        })
-      );
-      if (!cancelled) {
-        setPreviewFallbackMap(Object.fromEntries(entries));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [previewRoutine]);
 
   const handleLoadPreset = async () => {
     setLoadingPreset(true);
@@ -140,97 +85,48 @@ export const TrainTab: React.FC<TrainTabProps> = ({
 
   return (
     <div className="px-4 pt-3 pb-28 max-w-lg mx-auto space-y-5 safe-top">
-      {/* Header */}
-      <div className="flex items-end justify-between gap-2">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold tracking-widest text-[#C8FF00]">
-            <Zap className="w-3.5 h-3.5 fill-current" /> GRIT
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight mt-0.5">开始训练</h1>
+      <header className="pt-2">
+        <div className="flex items-center gap-1.5 text-xs font-mono font-bold tracking-[.16em] text-[#C8FF00]">
+          <Zap size={15} fill="currentColor" /> GRIT
         </div>
-        <button
-          type="button"
-          onClick={() => setEditingRoutine('new')}
-          className="px-3.5 py-2 rounded-xl bg-[#141418] border border-[#27272F] hover:border-[#3F3F4B] text-xs font-semibold text-[#E4E4E7] inline-flex items-center gap-1 active:scale-95 transition"
-        >
-          <Plus className="w-3.5 h-3.5" /> 新建训练日
+        <h1 className="mt-2 text-[28px] font-bold tracking-tight">开始训练</h1>
+      </header>
+      <button type="button" onClick={onStartBlank} className="quick-start">
+        <Play size={17} fill="currentColor" /> 自由开练
+      </button>
+      <div className="flex items-center justify-between pt-2">
+        <h2 className="font-semibold text-base">我的训练日</h2>
+        <button type="button" onClick={() => setEditingRoutine('new')}
+          className="flex items-center gap-1 py-2 text-[13px] font-medium text-[#D4D4DD]">
+          <Plus size={16} /> 新建训练日
         </button>
       </div>
-
-      {/* Empty State with One-Tap Real Schedule Loader */}
       {routines.length === 0 ? (
-        <div className="rounded-3xl bg-[#141418] border border-[#22222A] p-6 space-y-4 text-center">
-          <div className="w-12 h-12 rounded-2xl bg-[#C8FF00]/12 border border-[#C8FF00]/35 flex items-center justify-center mx-auto text-[#C8FF00]">
-            <Sparkles className="w-6 h-6" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold">还没有固定训练日</h2>
-            <p className="text-xs text-[#71717A] mt-1 leading-relaxed">
-              可以一键载入你刚才定制的周一～周六真实课表（含热身备忘、护具提示、俄挺/前水平/引体/壶铃/自由倒立），也可以从零自己建。
-            </p>
-          </div>
-          <div className="space-y-2.5 pt-1">
-            <button
-              type="button"
-              disabled={loadingPreset}
-              onClick={handleLoadPreset}
-              className="w-full py-3.5 rounded-xl bg-[#C8FF00] text-[#09090B] text-sm font-bold active:scale-[0.98] transition"
-            >
-              {loadingPreset ? '正在载入…' : '一键载入我的周一～周六课表'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditingRoutine('new')}
-              className="w-full py-3 rounded-xl bg-[#1E1E26] text-xs font-semibold text-[#E4E4E7]"
-            >
-              自己新建第一个训练日
-            </button>
-          </div>
+        <div className="rounded-2xl bg-[#16161B] px-5 py-6">
+          <div className="flex items-center gap-2 text-base font-semibold"><Sparkles size={18} className="text-[#C8FF00]" />试试预设课表</div>
+          <p className="text-sm text-[#ABABB7] mt-2 leading-relaxed">5 个训练日，包含倒立、徒手力量和壶铃训练。载入后可以自由调整。</p>
+          <button type="button" disabled={loadingPreset} onClick={handleLoadPreset}
+            className="mt-5 w-full py-3 rounded-xl bg-[#282830] text-sm font-semibold">
+            {loadingPreset ? '正在载入…' : '载入预设课表'}
+          </button>
         </div>
       ) : (
-        <div className="space-y-3">
-          {routines.map((rt) => {
-            const preview = rt.items.map((i) => i.exerciseName).join(' · ');
-            return (
-              <button
-                key={rt.id}
-                type="button"
-                onClick={() => {
-                  setPreviewMemoExpanded(false);
-                  setPreviewRoutineId(rt.id);
-                }}
-                className="w-full text-left rounded-2xl bg-[#141418] border border-[#22222A] hover:border-[#3A3A46] active:scale-[0.985] p-4 transition"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-[15px] font-bold text-[#F4F4F5] truncate">{rt.name}</h2>
-                    {preview && (
-                      <p className="text-xs text-[#A1A1AA] mt-1 truncate">{preview}</p>
-                    )}
-                    <div className="flex items-center gap-2.5 mt-2.5 text-xs font-mono text-[#71717A]">
-                      <span>{rt.items.length} 项</span>
-                      <span>·</span>
-                      <span>{formatLastAgo(rt.lastCompletedAt)}</span>
-                    </div>
-                  </div>
-
-                  <ChevronRight className="w-5 h-5 text-[#52525B] shrink-0" />
-                </div>
-              </button>
-            );
+        <div className="routine-list">
+          {routines.map(rt => {
+            const sets = rt.items.reduce((n, item) => n + (item.plannedSets?.length || item.targetSets), 0);
+            return <button key={rt.id} type="button" onClick={() => setPreviewRoutineId(rt.id)}>
+              <span className="min-w-0 flex-1">
+                <strong className="block text-[16px] truncate">{rt.name}</strong>
+                <span className="block text-[13px] text-[#AEAEBB] mt-1">
+                  {rt.items.length} 个动作 · {sets} 组
+                </span>
+              </span>
+              <span className="text-xs text-[#A0A0AD]">{formatLastAgo(rt.lastCompletedAt)}</span>
+              <ChevronRight size={17} className="text-[#83838C]" />
+            </button>;
           })}
         </div>
       )}
-
-      {/* Blank Workout Quick Entry */}
-      <button
-        type="button"
-        onClick={onStartBlank}
-        className="w-full py-4 rounded-2xl border border-dashed border-[#2F2F3A] bg-[#0E0E12] hover:border-[#52525B] text-xs font-semibold text-[#A1A1AA] hover:text-[#F4F4F5] flex items-center justify-center gap-2 active:scale-[0.99] transition"
-      >
-        <Plus className="w-4 h-4 text-[#C8FF00]" />
-        空白开练（临时跑步 / 爬坡 / 倒立 / 随心练）
-      </button>
 
       {/* Routine Detail Preview Sheet */}
       {previewRoutine && (
@@ -273,46 +169,12 @@ export const TrainTab: React.FC<TrainTabProps> = ({
 
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto py-3.5 space-y-3">
-              {/* Memo Preview (Equipment & Warmup) */}
-              {previewRoutine.memo && (
-                <div className="rounded-2xl bg-[#0E0E12] border border-[#22222A] overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewMemoExpanded((v) => !v)}
-                    className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs text-left"
-                  >
-                    <span className="font-semibold text-[#E4E4E7] flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-[#FF9F0A]" />
-                      护具与热身备忘
-                    </span>
-                    <span className="text-[#71717A] inline-flex items-center gap-1">
-                      {previewMemoExpanded ? (
-                        <>
-                          收起 <ChevronUp className="w-3.5 h-3.5" />
-                        </>
-                      ) : (
-                        <>
-                          展开全文 <ChevronDown className="w-3.5 h-3.5" />
-                        </>
-                      )}
-                    </span>
-                  </button>
-                  <div
-                    className={`px-3.5 pb-3 pt-1 text-xs text-[#A1A1AA] whitespace-pre-line leading-6 border-t border-[#1E1E24] ${
-                      previewMemoExpanded ? '' : 'line-clamp-2'
-                    }`}
-                  >
-                    {previewRoutine.memo}
-                  </div>
-                </div>
-              )}
-
               {/* Exercises Checklist Preview */}
               <div className="space-y-2">
                 {previewRoutine.items.map((item, idx) => {
                   const runs =
                     item.mode === 'reps' || item.mode === 'hold' || item.mode === 'complex'
-                      ? groupPlannedRuns(item, previewFallbackMap[item.id])
+                      ? groupPlannedRuns(item)
                       : [];
                   const isMultiSegment = runs.length > 1;
 

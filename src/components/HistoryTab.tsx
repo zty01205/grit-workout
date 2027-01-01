@@ -9,6 +9,7 @@ import {
   Trash2,
   X
 } from 'lucide-react';
+import { completedCount } from '../utils/progress';
 import { db } from '../db/database';
 import type { WorkoutSession } from '../types';
 import {
@@ -21,20 +22,17 @@ import {
 import { useBackHandler } from '../utils/backStack';
 
 interface HistoryTabProps {
+  savedAt?: number;
   sessions: WorkoutSession[];
 }
 
-export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
+export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions, savedAt }) => {
   // Calendar state
-  const now = new Date();
+  const now = new Date(savedAt ?? Date.now());
   const [calYear, setCalYear] = useState(now.getFullYear());
   const [calMonth, setCalMonth] = useState(now.getMonth()); // 0-11
-  const [calExpanded, setCalExpanded] = useState(true);
-  const [selectedDateISO, setSelectedDateISO] = useState<string | null>(null);
+  const [selectedDateISO, setSelectedDateISO] = useState<string | null>(savedAt ? formatDateISO(savedAt) : null);
   const [monthJumpOpen, setMonthJumpOpen] = useState(false);
-
-  // Expanded session detail
-  const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
 
   // Export Markdown modal
   const [exportOpen, setExportOpen] = useState(false);
@@ -60,13 +58,10 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
   }, [sessions]);
 
   const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
-  const visibleLogs = useMemo(() => {
-    return sortedSessions.filter((s) => {
-      const iso = formatDateISO(s.startedAt);
-      if (selectedDateISO) return iso === selectedDateISO;
-      return iso.startsWith(monthPrefix);
-    });
-  }, [sortedSessions, monthPrefix, selectedDateISO]);
+  const selectedLogs = useMemo(() => {
+    if (!selectedDateISO) return [];
+    return sortedSessions.filter((s) => formatDateISO(s.startedAt) === selectedDateISO);
+  }, [sortedSessions, selectedDateISO]);
 
   const calendarCells = useMemo(() => {
     const firstDay = new Date(calYear, calMonth, 1);
@@ -115,7 +110,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
         <button
           type="button"
           onClick={() => setExportOpen(true)}
-          className="px-3.5 py-2 rounded-xl bg-[#C8FF00]/12 border border-[#C8FF00]/40 text-[#C8FF00] text-xs font-bold inline-flex items-center gap-1.5 active:scale-95 transition"
+          className="px-3.5 py-2 rounded-xl bg-[#19191E] border border-[#2B2B33] text-[#C5C5CF] text-xs font-bold inline-flex items-center gap-1.5 active:scale-95 transition"
         >
           <FileText className="w-3.5 h-3.5" /> 导出 AI 报告
         </button>
@@ -151,20 +146,11 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
-            <span className="font-mono text-[#C8FF00]">
-              本月{' '}
-              {sortedSessions.filter((s) => formatDateISO(s.startedAt).startsWith(monthPrefix)).length}{' '}
-              练
-            </span>
-            <button
-              type="button"
-              onClick={() => setCalExpanded((e) => !e)}
-              className="text-[#71717A] hover:text-[#E4E4E7]"
-            >
-              {calExpanded ? '收起' : '展开'}
-            </button>
-          </div>
+          <span className="text-xs font-mono text-[#C8FF00]">
+            本月{' '}
+            {sortedSessions.filter((s) => s.entries.some(completedCount) && formatDateISO(s.startedAt).startsWith(monthPrefix)).length}{' '}
+            练
+          </span>
         </div>
 
         {/* Quick Year / Month Jumper */}
@@ -211,101 +197,97 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
         )}
 
         {/* Calendar Grid */}
-        {calExpanded && (
-          <div>
-            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-mono text-[#71717A] mb-1.5">
-              {['一', '二', '三', '四', '五', '六', '日'].map((w) => (
-                <span key={w}>{w}</span>
-              ))}
-            </div>
-            <div className="grid grid-cols-7 gap-1 text-center">
-              {calendarCells.map((day, idx) => {
-                if (!day) return <div key={idx} />;
-                const iso = `${monthPrefix}-${String(day).padStart(2, '0')}`;
-                const hasWorkout = (dateCounts.get(iso) ?? 0) > 0;
-                const isSelected = selectedDateISO === iso;
-                const isToday = iso === formatDateISO(Date.now());
-                return (
-                  <button
-                    key={iso}
-                    type="button"
-                    onClick={() =>
-                      setSelectedDateISO((prev) => (prev === iso ? null : iso))
-                    }
-                    className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition ${
-                      isSelected
-                        ? 'bg-[#C8FF00] text-[#09090B] font-bold'
-                        : isToday
-                        ? 'bg-[#1E1E26] border border-[#C8FF00]/50 text-[#F4F4F5]'
-                        : 'bg-[#0E0E12] text-[#A1A1AA] hover:bg-[#1A1A22]'
-                    }`}
-                  >
-                    <span className="text-xs font-mono tabular-nums">{day}</span>
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        hasWorkout
-                          ? isSelected
-                            ? 'bg-[#09090B]'
-                            : 'bg-[#C8FF00]'
-                          : 'bg-transparent'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-            {selectedDateISO && (
-              <div className="mt-2.5 flex items-center justify-between text-xs">
-                <span className="text-[#A1A1AA]">仅看 {selectedDateISO} 的训练</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedDateISO(null)}
-                  className="text-[#C8FF00] font-medium"
-                >
-                  查看整月
-                </button>
-              </div>
-            )}
+        <div>
+          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-mono text-[#71717A] mb-1.5">
+            {['一', '二', '三', '四', '五', '六', '日'].map((w) => (
+              <span key={w}>{w}</span>
+            ))}
           </div>
-        )}
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {calendarCells.map((day, idx) => {
+              if (!day) return <div key={idx} />;
+              const iso = `${monthPrefix}-${String(day).padStart(2, '0')}`;
+              const hasWorkout = (dateCounts.get(iso) ?? 0) > 0;
+              const isSelected = selectedDateISO === iso;
+              const isToday = iso === formatDateISO(Date.now());
+              return (
+                <button
+                  key={iso}
+                  type="button"
+                  onClick={() =>
+                    setSelectedDateISO((prev) => (prev === iso ? null : iso))
+                  }
+                  className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition ${
+                    isSelected
+                      ? 'bg-[#C8FF00] text-[#09090B] font-bold'
+                      : isToday
+                      ? 'bg-[#1E1E26] border border-[#C8FF00]/50 text-[#F4F4F5]'
+                      : 'bg-[#0E0E12] text-[#A1A1AA] hover:bg-[#1A1A22]'
+                  }`}
+                >
+                  <span className="text-xs font-mono tabular-nums">{day}</span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      hasWorkout
+                        ? isSelected
+                          ? 'bg-[#09090B]'
+                          : 'bg-[#C8FF00]'
+                        : 'bg-transparent'
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
-      {/* Log List */}
-      {visibleLogs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#27272F] py-10 text-center text-xs text-[#71717A]">
-          {selectedDateISO
-            ? `${selectedDateISO} 无训练记录`
-            : `${calYear}年${calMonth + 1}月暂无训练记录`}
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {visibleLogs.map((s) => {
-            const isOpen = expandedSessionId === s.id;
-            return (
+      {/* Selected Date Full Logs (Only shown after clicking a date) */}
+      {selectedDateISO && (
+        selectedLogs.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[#27272F] py-8 text-center text-xs text-[#71717A]">
+            {selectedDateISO} 无训练记录
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {selectedLogs.map((s) => (
               <div
                 key={s.id}
-                className="rounded-2xl bg-[#141418] border border-[#22222A] p-4 space-y-2.5"
+                className="rounded-2xl bg-[#141418] border border-[#22222A] p-4 space-y-3"
               >
-                <button
-                  type="button"
-                  onClick={() => setExpandedSessionId(isOpen ? null : s.id)}
-                  className="w-full text-left flex items-start justify-between gap-2"
-                >
+                <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-[#F4F4F5] truncate">
                       {s.routineName}
+                      {savedAt === s.startedAt && <span className="ml-2 text-xs text-[#C8FF00]">已保存</span>}
                     </div>
                     <div className="text-xs font-mono text-[#71717A] mt-0.5">
-                      {formatDateISO(s.startedAt)} · {formatDurationHM(s.durationSec)}
+                      {formatDateISO(s.startedAt)} {new Date(s.startedAt).toTimeString().slice(0,5)} · {formatDurationHM(s.durationSec)}
                     </div>
                   </div>
-                  <span className="text-xs text-[#71717A] shrink-0">
-                    {isOpen ? '收起 ▲' : '详情 ▼'}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (window.confirm('确认删除这条历史训练记录？')) {
+                        await db.transaction('rw', db.sessions, db.routines, async () => {
+                          await db.sessions.delete(s.id);
+                          if (!s.routineId) return;
+                          const remaining = await db.sessions.where('routineId').equals(s.routineId).toArray();
+                          const latest = remaining.filter(log => log.entries.some(completedCount))
+                            .sort((a,b) => b.endedAt - a.endedAt)[0];
+                          await db.routines.update(s.routineId, { lastCompletedAt: latest?.endedAt });
+                        });
+                      }
+                    }}
+                    className="p-1.5 rounded-lg text-[#71717A] hover:text-[#FF453A] hover:bg-[#FF453A]/10 shrink-0 transition"
+                    aria-label="删除记录"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
 
-                <div className="space-y-1 text-xs font-mono text-[#A1A1AA]">
-                  {(isOpen ? s.entries : s.entries.slice(0, 4)).map((entry) => (
+                <div className="space-y-1.5 text-xs font-mono text-[#A1A1AA]">
+                  {s.entries.filter(completedCount).map((entry) => (
                     <div key={entry.id} className="leading-relaxed">
                       <span className="text-[#E4E4E7]">• {entry.exerciseName}</span>：
                       {summarizeEntryPerformance(entry)}
@@ -314,36 +296,23 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
                       )}
                     </div>
                   ))}
-                  {!isOpen && s.entries.length > 4 && (
-                    <div className="text-[#71717A]">… 还有 {s.entries.length - 4} 项</div>
-                  )}
                 </div>
 
-                {s.notes && (
-                  <div className="text-xs text-[#A1A1AA] pt-2 border-t border-[#1E1E24]">
-                    总备注：{s.notes}
-                  </div>
+                {s.entries.some(e => !completedCount(e)) && (
+                  <details className="text-xs text-[#A1A1AA]">
+                    <summary className="cursor-pointer">跳过了 {s.entries.filter(e => !completedCount(e)).length} 个动作</summary>
+                    <p className="mt-2">{s.entries.filter(e => !completedCount(e)).map(e => e.exerciseName).join('、')}</p>
+                  </details>
                 )}
-
-                {isOpen && (
-                  <div className="pt-2 border-t border-[#1E1E24] flex justify-end">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (window.confirm('确认删除这条历史训练记录？')) {
-                          await db.sessions.delete(s.id);
-                        }
-                      }}
-                      className="text-xs text-[#FF453A] inline-flex items-center gap-1 py-1 px-2 rounded-lg hover:bg-[#FF453A]/10"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> 删除记录
-                    </button>
+                {s.notes && (
+                  <div className="text-xs text-[#A1A1AA] pt-2.5 border-t border-[#1E1E24]">
+                    备注：{s.notes}
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )
       )}
 
       {/* EXPORT MARKDOWN REPORT MODAL */}
@@ -351,12 +320,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="w-full max-w-md bg-[#141418] border-t sm:border border-[#2C2C35] rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 max-h-[90vh] flex flex-col animate-slide-up safe-bottom">
             <div className="flex items-center justify-between shrink-0">
-              <div>
-                <h3 className="text-base font-bold">导出 AI 复盘报告</h3>
-                <p className="text-xs text-[#71717A] mt-0.5">
-                  直接粘贴给外部任意 AI 分析进步与疲劳
-                </p>
-              </div>
+              <h3 className="text-base font-bold">导出 AI 报告</h3>
               <button
                 type="button"
                 onClick={() => setExportOpen(false)}
@@ -390,7 +354,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
                 onChange={(e) => setIncludePrompt(e.target.checked)}
                 className="accent-[#C8FF00]"
               />
-              附带一句复盘引导提示词
+              附带复盘提示词
             </label>
 
             <pre className="flex-1 min-h-[200px] max-h-[45vh] overflow-y-auto p-3 rounded-xl bg-[#09090B] border border-[#22222A] text-xs font-mono text-[#D4D4D8] whitespace-pre-wrap leading-relaxed">
@@ -404,7 +368,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({ sessions }) => {
                 className="py-3 rounded-xl bg-[#C8FF00] text-[#09090B] text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition"
               >
                 <Copy className="w-3.5 h-3.5" />
-                {copied ? '已复制！' : '一键复制 Markdown'}
+                {copied ? '已复制' : '复制 Markdown'}
               </button>
               <button
                 type="button"

@@ -1,5 +1,4 @@
 import { getLastPerformance, uid } from '../db/database';
-import { formatLoadDisplay } from './export';
 import type {
   Exercise,
   ExerciseMode,
@@ -31,60 +30,37 @@ export async function buildEntryFromExercise(
   const targetSets =
     plannedArr && plannedArr.length > 0
       ? plannedArr.length
-      : overrides?.targetSets ?? (mode === 'time_block' || mode === 'cardio' ? 1 : 3);
+      : Math.max(1, overrides?.targetSets ?? 1);
 
-  // Rest duration is globally bound to the exercise itself
   const restSec =
-    mode === 'time_block' || mode === 'cardio' ? 0 : ex.defaultRestSec;
+    mode === 'time_block' || mode === 'cardio' ? 0 : overrides?.restSec ?? ex.defaultRestSec;
   const blockTargetSec = overrides?.blockTargetSec ?? ex.defaultBlockSec ?? 900;
   const recipe = overrides?.recipe ?? ex.defaultRecipe;
   const cue = overrides?.cue ?? ex.cue;
 
-  const last = await getLastPerformance(ex.id, mode);
-  const hasRoutinePlan = overrides !== undefined;
+  const planned = !!overrides?.id;
+  const last = planned ? null : await getLastPerformance(ex.id, mode);
+  const base = {
+    id: uid('ent'), routineItemId: overrides?.id, exerciseId: ex.id,
+    exerciseName: ex.name, restSec, cue, trackLoad, mode
+  };
 
   if (mode === 'reps' || mode === 'hold') {
-    const prevSets = last?.sets?.filter((s) => s.done) ?? [];
-
-    const sets = Array.from({ length: Math.max(1, targetSets) }, (_, i) => {
-      const ref = prevSets[i] ?? prevSets[prevSets.length - 1];
-      const ps = plannedArr?.[i];
-      const plannedLoad = (ps?.load ?? overrides?.initialLoad ?? '').trim();
-      const plannedVal = (ps?.value ?? overrides?.initialValue ?? '').trim();
-
-      // Respect per-set routine plan 100%; fall back to last actual performance if blank
-      const inputLoad =
-        hasRoutinePlan && plannedLoad ? plannedLoad : ref?.load ?? '';
-      const inputVal =
-        hasRoutinePlan && plannedVal ? plannedVal : ref?.value ?? '';
-
-      let prevText = '首次';
-      if (ref) {
-        const refLoadFmt = formatLoadDisplay(ref.load);
-        prevText =
-          trackLoad && refLoadFmt
-            ? `${refLoadFmt} ${mode === 'hold' ? '·' : '×'} ${ref.value}${mode === 'hold' ? 's' : ''}`
-            : `${ref.value}${mode === 'hold' ? 's' : '次'}`;
-      }
-
+    const sets = Array.from({ length: targetSets }, (_, i) => {
+      const ref = last?.sets?.[i];
+      const ps = plannedArr?.length ? plannedArr[i] : {
+        load: overrides?.initialLoad, value: overrides?.initialValue
+      };
       return {
-        id: uid('set'),
-        load: inputLoad,
-        value: inputVal,
-        done: false,
-        prevText
+        id: uid('set'), planIndex: planned ? i : undefined,
+        load: trackLoad ? ps?.load ?? (ref?.done ? ref.load : '') : '',
+        value: ps?.value ?? (ref?.done ? ref.value : ''), done: false
       };
     });
-
     return {
-      id: uid('ent'),
-      exerciseId: ex.id,
-      exerciseName: ex.name,
-      mode,
-      trackLoad,
-      restSec,
-      cue,
-      sets
+      ...base, sets,
+      holdPrepSec: overrides?.holdPrepSec ?? ex.holdPrepSec,
+      holdTimerMode: overrides?.holdTimerMode ?? ex.holdTimerMode
     };
   }
 
@@ -96,45 +72,23 @@ export async function buildEntryFromExercise(
         return m ? m[1] : s;
       })
       .join(' / ');
-    const prevRounds = last?.rounds?.filter((r) => r.done) ?? [];
-
-    const rounds = Array.from({ length: Math.max(1, targetSets) }, (_, i) => {
-      const ref = prevRounds[i] ?? prevRounds[prevRounds.length - 1];
-      const ps = plannedArr?.[i];
-      const plannedLoad = (ps?.load ?? overrides?.initialLoad ?? '').trim();
-      const inputLoad =
-        hasRoutinePlan && plannedLoad ? plannedLoad : ref?.load ?? '';
-      const refLoadFmt = formatLoadDisplay(ref?.load);
+    const rounds = Array.from({ length: targetSets }, (_, i) => {
+      const ref = last?.rounds?.[i];
+      const load = plannedArr?.length ? plannedArr[i]?.load : overrides?.initialLoad;
       return {
-        id: uid('rnd'),
-        load: inputLoad,
-        summary: ref?.summary || defaultSummary,
-        done: false,
-        prevText: ref
-          ? `${refLoadFmt ? refLoadFmt + ' · ' : ''}${ref.summary}`
-          : '首次'
+        id: uid('rnd'), planIndex: planned ? i : undefined,
+        load: trackLoad ? load ?? (ref?.done ? ref.load : '') : '',
+        summary: ref?.done ? ref.summary : defaultSummary,
+        done: false
       };
     });
-
-    return {
-      id: uid('ent'),
-      exerciseId: ex.id,
-      exerciseName: ex.name,
-      mode: 'complex',
-      trackLoad,
-      restSec,
-      cue,
-      recipe: activeRecipe,
-      rounds
-    };
+    return { ...base, recipe: activeRecipe, rounds };
   }
 
   if (mode === 'time_block') {
     const prevBlock = last?.timeBlock;
     return {
-      id: uid('ent'),
-      exerciseId: ex.id,
-      exerciseName: ex.name,
+      ...base,
       mode: 'time_block',
       trackLoad: false,
       restSec: 0,
@@ -154,16 +108,14 @@ export async function buildEntryFromExercise(
   // cardio
   const prevCardio = last?.cardio;
   return {
-    id: uid('ent'),
-    exerciseId: ex.id,
-    exerciseName: ex.name,
+    ...base,
     mode: 'cardio',
     trackLoad: false,
     restSec: 0,
     cue,
     cardio: {
-      durationMin: prevCardio?.durationMin ?? '30',
-      distanceKm: prevCardio?.distanceKm ?? '',
+      durationMin: '',
+      distanceKm: '',
       param: prevCardio?.param ?? '',
       note: '',
       done: false
@@ -204,6 +156,8 @@ export function entriesToRoutineItems(entries: SessionEntry[]): RoutineItem[] {
           ? e.sets?.length || 3
           : 1,
       restSec: e.restSec,
+      holdTimerMode: e.holdTimerMode,
+      holdPrepSec: e.holdPrepSec,
       plannedSets,
       initialLoad: firstLoad,
       initialValue: firstVal,
@@ -212,76 +166,4 @@ export function entriesToRoutineItems(entries: SessionEntry[]): RoutineItem[] {
       cue: e.cue
     };
   });
-}
-
-export function detectSkeletonDiff(
-  original: RoutineItem[] | undefined,
-  current: SessionEntry[]
-): string[] {
-  if (!original) return [];
-  const diffs: string[] = [];
-
-  if (original.length !== current.length) {
-    const origIds = new Set(original.map((o) => o.exerciseId));
-    const currIds = new Set(current.map((c) => c.exerciseId));
-    for (const c of current) {
-      if (!origIds.has(c.exerciseId)) diffs.push(`新增「${c.exerciseName}」`);
-    }
-    for (const o of original) {
-      if (!currIds.has(o.exerciseId)) diffs.push(`移除「${o.exerciseName}」`);
-    }
-    if (diffs.length === 0) {
-      diffs.push(`动作数量 ${original.length} → ${current.length}`);
-    }
-    return diffs;
-  }
-
-  for (let i = 0; i < original.length; i++) {
-    const o = original[i];
-    const c = current[i];
-    if (o.exerciseId !== c.exerciseId) {
-      diffs.push(`替换：${o.exerciseName} → ${c.exerciseName}`);
-      continue;
-    }
-    if (o.mode !== c.mode) {
-      diffs.push(`${c.exerciseName}：切换记录模式`);
-      continue;
-    }
-    if (o.trackLoad !== c.trackLoad) {
-      diffs.push(`${c.exerciseName}：${c.trackLoad ? '显示' : '隐藏'}重量(kg)列`);
-    }
-    const currSets =
-      c.mode === 'complex'
-        ? c.rounds?.length || 1
-        : c.mode === 'reps' || c.mode === 'hold'
-        ? c.sets?.length || 1
-        : 1;
-    if (o.targetSets !== currSets) {
-      diffs.push(
-        `${c.exerciseName}：${o.targetSets} → ${currSets} ${c.mode === 'complex' ? '轮' : '组'}`
-      );
-      continue;
-    }
-
-    // Compare per-set planned load / reps / sec against actual completed session
-    const hasCompleted =
-      c.sets?.some((s) => s.done) || c.rounds?.some((r) => r.done);
-    if (hasCompleted && (c.mode === 'reps' || c.mode === 'hold' || c.mode === 'complex')) {
-      const origPlan = getNormalizedPlannedSets(o);
-      const nextPlan = entryToPlannedSets(c) ?? [];
-      let changed = false;
-      for (let k = 0; k < nextPlan.length; k++) {
-        const a = origPlan[k];
-        const b = nextPlan[k];
-        if ((a?.load ?? '') !== (b?.load ?? '') || (a?.value ?? '') !== (b?.value ?? '')) {
-          changed = true;
-          break;
-        }
-      }
-      if (changed) {
-        diffs.push(`${c.exerciseName}：各组重量/次数已更新`);
-      }
-    }
-  }
-  return diffs;
 }

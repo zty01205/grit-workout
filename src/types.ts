@@ -28,6 +28,8 @@ export interface RoutineItem {
   trackLoad: boolean;
   targetSets: number;
   restSec: number;
+  holdPrepSec?: number;
+  holdTimerMode?: 'countdown' | 'stopwatch';
   plannedSets?: PlannedSet[];
   initialLoad?: string;
   initialValue?: string;
@@ -52,7 +54,7 @@ export interface SetLog {
   load: string;
   value: string;
   done: boolean;
-  prevText?: string;
+  planIndex?: number;
 }
 
 export interface ComplexRoundLog {
@@ -60,7 +62,7 @@ export interface ComplexRoundLog {
   load: string;
   summary: string;
   done: boolean;
-  prevText?: string;
+  planIndex?: number;
 }
 
 export interface TimeBlockLog {
@@ -75,6 +77,7 @@ export interface TimeBlockLog {
 
 export interface CardioLog {
   durationMin: string;
+  durationSec?: number;
   distanceKm: string;
   param: string;
   note: string;
@@ -82,12 +85,15 @@ export interface CardioLog {
 }
 
 export interface SessionEntry {
+  routineItemId?: string;
   id: string;
   exerciseId: string;
   exerciseName: string;
   mode: ExerciseMode;
   trackLoad: boolean;
   restSec: number;
+  holdPrepSec?: number;
+  holdTimerMode?: 'countdown' | 'stopwatch';
   cue?: string;
   note?: string;
   sets?: SetLog[];
@@ -117,7 +123,21 @@ export interface AppSettings {
   keepAwake: boolean;
 }
 
+export interface RunningHold {
+  entryIdx: number;
+  setIdx: number;
+  startsAt: number;
+  countdownSec: number | null;
+}
+
 export interface ActiveWorkoutState {
+  version?: number;
+  timers?: {
+    hold?: RunningHold;
+    rest: { source: string; label: string; targetEndMs: number; totalSec: number } | null;
+    blocks: Record<string, { running: boolean; startedAtMs: number; baseElapsedSec: number }>;
+    cardio: Record<string, { running: boolean; startedAtMs: number; baseSec: number }>;
+  };
   routineId?: string;
   routineName: string;
   memo?: string;
@@ -129,7 +149,7 @@ export interface ActiveWorkoutState {
 export const MODE_LABELS: Record<ExerciseMode, string> = {
   reps: '次数',
   hold: '静态',
-  time_block: '自由块',
+  time_block: '计时练习',
   cardio: '有氧',
   complex: '复合循环'
 };

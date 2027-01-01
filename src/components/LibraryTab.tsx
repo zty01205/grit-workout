@@ -13,10 +13,10 @@ import {
   Volume2,
   X
 } from 'lucide-react';
-import { db } from '../db/database';
+import { db, extractNumericLoad } from '../db/database';
 import { loadPersonalSchedulePreset } from '../db/presets';
 import { playCompleteBeep, primeAudio } from '../utils/audio';
-import type { AppSettings, Exercise, WorkoutSession } from '../types';
+import type { AppSettings, Exercise, SessionEntry, WorkoutSession } from '../types';
 import { MODE_LABELS } from '../types';
 import {
   downloadTextFile,
@@ -29,6 +29,25 @@ import {
 import { ExerciseModal } from './ExerciseModal';
 import { useBackHandler } from '../utils/backStack';
 import { selectAllOnFocus } from '../utils/input';
+
+// PR ranking scores include tie-breakers. Plot a physical quantity instead.
+function trendPoint(e: SessionEntry) {
+  const sets = e.sets?.filter(s => s.done) ?? [];
+  if (e.mode === 'reps' && e.trackLoad) {
+    const loads = sets.map(s => extractNumericLoad(s.load)).filter((n): n is number => n !== null);
+    if (loads.length) return { metric: '最大负重 · kg', score: Math.max(...loads) };
+  }
+  if (sets.length) return {
+    metric: e.mode === 'hold' ? '最长支撑 · 秒' : '单组最多 · 次',
+    score: Math.max(...sets.map(s => Number(s.value) || 0))
+  };
+  if (e.rounds) return { metric: '完成轮数 · 轮', score: e.rounds.filter(r => r.done).length };
+  if (e.cardio && Number(e.cardio.distanceKm) > 0) return { metric: '距离 · km', score: Number(e.cardio.distanceKm) };
+  return {
+    metric: '训练时长 · 秒',
+    score: e.timeBlock?.elapsedSec ?? e.cardio?.durationSec ?? Math.round(Number(e.cardio?.durationMin || 0) * 60)
+  };
+}
 
 interface LibraryTabProps {
   exercises: Exercise[];
@@ -61,7 +80,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         prScore: number;
         prLabel: string;
         lastTrainedAt: number;
-        records: { date: string; startedAt: number; summary: string; score: number; note?: string }[];
+        records: { date: string; startedAt: number; summary: string; metric: string; score: number; note?: string }[];
       }
     >();
 
@@ -91,7 +110,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
           date: formatDateISO(s.startedAt).slice(5),
           startedAt: s.startedAt,
           summary,
-          score: best.score,
+          ...trendPoint(entry),
           note: entry.note || entry.timeBlock?.note || entry.cardio?.note
         });
       }
@@ -135,7 +154,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
       json,
       'application/json;charset=utf-8'
     );
-    setStatusMsg('JSON 备份已复制并触发下载（可直接粘到备忘录保存）');
+    setStatusMsg('备份已导出并复制');
   };
 
   const handlePasteRestore = async () => {
@@ -174,8 +193,8 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     const pts = [...records].reverse().slice(-12);
     if (pts.length < 2) {
       return (
-        <div className="py-6 text-center text-xs text-[#71717A]">
-          完成 2 次以上记录后自动生成趋势曲线
+        <div className="py-6 text-center text-xs text-[#9595A3]">
+          暂无趋势数据
         </div>
       );
     }
@@ -188,11 +207,12 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
     const w = 320;
     const h = 104;
     const padX = 18;
-    const padY = 14;
+    const padY = 18;
 
     const coords = pts.map((p, i) => ({
       x: padX + (i / (pts.length - 1)) * (w - padX * 2),
       y: h - padY - ((p.score - min) / (max - min || 1)) * (h - padY * 2),
+      value: p.score,
       date: p.date
     }));
 
@@ -218,12 +238,15 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         {coords.map((c, idx) => (
           <g key={idx}>
             <circle cx={c.x} cy={c.y} r="4" fill="#09090B" stroke="#C8FF00" strokeWidth="2.4" />
-            {(idx === 0 || idx === coords.length - 1 || coords.length <= 6 || idx % 2 === 0) && (
+            {(idx === 0 || idx === coords.length - 1 || coords.length <= 5) && (
+              <text x={c.x} y={c.y - 9} textAnchor="middle" fontSize="11" fill="#E4E4E7">{c.value}</text>
+            )}
+            {(idx === 0 || idx === coords.length - 1 || coords.length <= 5) && (
               <text
                 x={c.x}
                 y={h + 12}
                 textAnchor="middle"
-                fill="#71717A"
+                fill="#9595A3"
                 fontSize="10"
                 fontFamily="ui-monospace, monospace"
               >
@@ -238,6 +261,9 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
   // --- DETAIL VIEW (Stays cleanly inside Library Tab!) ---
   if (selectedExercise) {
+    const metric = selectedStat?.records[0]?.metric;
+    const points = selectedStat?.records.filter(r => r.metric === metric) ?? [];
+    const sameDay = points.length > 1 && points.slice(0,12).every(r => r.date === points[0].date);
     return (
       <div className="px-4 pt-3 pb-28 max-w-lg mx-auto space-y-4 safe-top">
         <div className="flex items-center justify-between gap-2">
@@ -260,7 +286,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
         <div>
           <h1 className="text-xl font-bold tracking-tight">{selectedExercise.name}</h1>
-          <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs font-mono text-[#71717A]">
+          <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs font-mono text-[#9595A3]">
             <span className="px-2 py-0.5 rounded-md bg-[#141418] border border-[#22222A] text-[#A1A1AA]">
               {MODE_LABELS[selectedExercise.defaultMode]}
             </span>
@@ -270,28 +296,21 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
             {(selectedExercise.defaultMode === 'reps' ||
               selectedExercise.defaultMode === 'hold' ||
               selectedExercise.defaultMode === 'complex') && (
-              <span>{selectedExercise.trackLoad ? '记重量(kg)' : '纯自重'}</span>
+              <span>{selectedExercise.trackLoad ? '记重量' : '自重'}</span>
             )}
           </div>
         </div>
 
-        {selectedExercise.cue && (
-          <div className="rounded-2xl bg-[#141418] border border-[#22222A] p-3.5 text-xs text-[#A1A1AA] leading-relaxed">
-            <div className="text-[11px] font-semibold text-[#71717A] mb-1">个人动作要点</div>
-            {selectedExercise.cue}
-          </div>
-        )}
-
         {/* PR & Count */}
         <div className="grid grid-cols-2 gap-2.5">
           <div className="rounded-2xl bg-[#141418] border border-[#22222A] p-3.5">
-            <div className="text-xs text-[#71717A]">历史最佳 PR</div>
+            <div className="text-xs text-[#9595A3]">历史最佳</div>
             <div className="font-mono text-lg font-bold text-[#C8FF00] mt-1">
               {selectedStat?.prLabel ?? '暂无记录'}
             </div>
           </div>
           <div className="rounded-2xl bg-[#141418] border border-[#22222A] p-3.5">
-            <div className="text-xs text-[#71717A]">累计完成</div>
+            <div className="text-xs text-[#9595A3]">累计完成</div>
             <div className="font-mono text-lg font-bold mt-1">
               {selectedStat?.count ?? 0} 次
             </div>
@@ -300,15 +319,17 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
         {/* Trend Chart */}
         <div className="rounded-2xl bg-[#141418] border border-[#22222A] p-4">
-          <div className="text-xs text-[#A1A1AA] mb-2">表现趋势（近 12 次）</div>
-          {renderTrendChart(selectedStat?.records ?? [])}
+          <div className="text-xs text-[#A1A1AA] mb-2">表现趋势　{metric}</div>
+          {renderTrendChart(points.map(r => ({
+            ...r, date: sameDay ? new Date(r.startedAt).toTimeString().slice(0,5) : r.date
+          })))}
         </div>
 
         {/* Exercise History List */}
         <div className="space-y-2">
-          <div className="text-xs font-semibold text-[#A1A1AA]">全部历史记录</div>
+          <div className="text-xs font-semibold text-[#A1A1AA]">历史记录</div>
           {!selectedStat || selectedStat.records.length === 0 ? (
-            <div className="rounded-2xl bg-[#141418] border border-[#22222A] p-6 text-center text-xs text-[#71717A]">
+            <div className="rounded-2xl bg-[#141418] border border-[#22222A] p-6 text-center text-xs text-[#9595A3]">
               该动作尚无已完成记录
             </div>
           ) : (
@@ -321,9 +342,9 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                   <div className="text-xs font-mono font-semibold text-[#F4F4F5]">
                     {rec.summary}
                   </div>
-                  {rec.note && <div className="text-xs text-[#71717A] mt-1">{rec.note}</div>}
+                  {rec.note && <div className="text-xs text-[#9595A3] mt-1">{rec.note}</div>}
                 </div>
-                <span className="text-xs font-mono text-[#71717A] shrink-0">{rec.date}</span>
+                <span className="text-xs font-mono text-[#9595A3] shrink-0">{rec.date} {new Date(rec.startedAt).toTimeString().slice(0,5)}</span>
               </div>
             ))
           )}
@@ -334,18 +355,14 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
           <button
             type="button"
             onClick={async () => {
-              if (
-                window.confirm(
-                  `删除「${selectedExercise.name}」？（已保存的历史训练日志不会被删除）`
-                )
-              ) {
+              if (window.confirm(`确认删除「${selectedExercise.name}」？`)) {
                 await db.exercises.delete(selectedExercise.id);
                 setSelectedExId(null);
               }
             }}
             className="w-full py-3 rounded-xl bg-[#FF453A]/10 text-[#FF453A] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
           >
-            <Trash2 className="w-3.5 h-3.5" /> 从动作库删除此动作
+            <Trash2 className="w-3.5 h-3.5" /> 删除动作
           </button>
         </div>
 
@@ -392,11 +409,11 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
       </div>
 
       <div className="relative">
-        <Search className="w-4 h-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <Search className="w-4 h-4 text-[#9595A3] absolute left-3.5 top-1/2 -translate-y-1/2" />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={`搜索 ${exercises.length} 个动作，查看 PR 与进步曲线…`}
+          placeholder="搜索动作…"
           className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#141418] border border-[#27272F] text-sm text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
         />
       </div>
@@ -418,7 +435,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                     {MODE_LABELS[ex.defaultMode]}
                   </span>
                 </div>
-                <div className="text-xs font-mono text-[#71717A] mt-1">
+                <div className="text-xs font-mono text-[#9595A3] mt-1">
                   {st ? (
                     <>
                       最佳 <span className="text-[#C8FF00]">{st.prLabel}</span> · 累计 {st.count} 次
@@ -439,7 +456,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
         {filtered.length === 0 && (
           <div className="rounded-2xl border border-dashed border-[#27272F] py-10 text-center space-y-2">
-            <div className="text-xs text-[#71717A]">未找到匹配动作</div>
+            <div className="text-xs text-[#9595A3]">未找到匹配动作</div>
             {query.trim() && (
               <button
                 type="button"
@@ -459,7 +476,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         onClick={() => setEditingEx('complex')}
         className="w-full py-3 rounded-2xl border border-dashed border-[#2F2F3A] text-xs font-medium text-[#A1A1AA] hover:text-[#F4F4F5]"
       >
-        + 新建可复用的复合循环（如壶铃长循环）
+        + 新建复合循环
       </button>
 
       {/* Exercise Create / Edit Modal */}
@@ -481,7 +498,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="w-full max-w-md bg-[#141418] border-t sm:border border-[#2C2C35] rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto animate-slide-up safe-bottom">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">偏好设置与数据备份</h3>
+              <h3 className="text-base font-bold">设置</h3>
               <button
                 type="button"
                 onClick={() => setSettingsOpen(false)}
@@ -493,10 +510,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
             <div className="space-y-2.5">
               <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#0E0E12] border border-[#22222A] gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium">倒计时提示音</div>
-                  <div className="text-xs text-[#71717A]">清脆高响度双响，听歌也清晰</div>
-                </div>
+                <div className="text-sm font-medium min-w-0 flex-1">提示音</div>
                 <button
                   type="button"
                   onClick={() => {
@@ -516,10 +530,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
               </div>
 
               <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#0E0E12] border border-[#22222A]">
-                <div>
-                  <div className="text-sm font-medium">训练中防息屏（Wake Lock）</div>
-                  <div className="text-xs text-[#71717A]">保持屏幕常亮，避免倒计时锁屏中断</div>
-                </div>
+                <div className="text-sm font-medium">保持亮屏</div>
                 <input
                   type="checkbox"
                   checked={settings.keepAwake}
@@ -529,10 +540,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
               </label>
 
               <div className="p-3.5 rounded-xl bg-[#0E0E12] border border-[#22222A] space-y-2.5">
-                <div>
-                  <div className="text-sm font-medium">静态动作默认准备倒数（秒）</div>
-                  <div className="text-xs text-[#71717A]">各动作可独立设置，此处仅作未设置时的兜底值</div>
-                </div>
+                <div className="text-sm font-medium">默认准备倒数</div>
                 <div className="flex items-center gap-1.5 font-mono text-xs">
                   {[0, 3, 5, 10].map((sec) => (
                     <button
@@ -578,7 +586,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
 
             {/* Data & Preset Section */}
             <div className="pt-2 border-t border-[#22222A] space-y-2.5">
-              <div className="text-xs font-semibold text-[#A1A1AA]">数据安全与预置</div>
+              <div className="text-xs font-semibold text-[#A1A1AA]">数据备份</div>
 
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -586,14 +594,14 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                   onClick={handleExportJSON}
                   className="py-3 rounded-xl bg-[#1E1E26] border border-[#2C2C35] text-xs font-semibold text-[#F4F4F5] inline-flex items-center justify-center gap-1.5"
                 >
-                  <Download className="w-3.5 h-3.5 text-[#C8FF00]" /> 复制 / 导出 JSON
+                  <Download className="w-3.5 h-3.5 text-[#C8FF00]" /> 导出备份
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="py-3 rounded-xl bg-[#1E1E26] border border-[#2C2C35] text-xs font-semibold text-[#F4F4F5] inline-flex items-center justify-center gap-1.5"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[#A1A1AA]" /> 从文件恢复
+                  <Upload className="w-3.5 h-3.5 text-[#A1A1AA]" /> 导入备份
                 </button>
                 <input
                   ref={fileInputRef}
@@ -609,7 +617,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                 onClick={() => setPasteRestoreOpen((v) => !v)}
                 className="w-full py-2.5 rounded-xl bg-[#0E0E12] border border-[#22222A] text-xs font-medium text-[#A1A1AA] hover:text-[#F4F4F5]"
               >
-                {pasteRestoreOpen ? '收起粘贴恢复' : '粘贴 JSON 文本恢复（手机端推荐）'}
+                {pasteRestoreOpen ? '收起粘贴恢复' : '粘贴 JSON 恢复'}
               </button>
 
               {pasteRestoreOpen && (
@@ -618,7 +626,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                     rows={4}
                     value={pasteJsonText}
                     onChange={(e) => setPasteJsonText(e.target.value)}
-                    placeholder="将之前复制的 JSON 备份粘贴到这里…"
+                    placeholder="粘贴 JSON 备份…"
                     className="w-full p-3 rounded-xl bg-[#09090B] border border-[#27272F] text-xs font-mono text-[#E4E4E7] focus:outline-none focus:border-[#C8FF00]"
                   />
                   <button
@@ -626,7 +634,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
                     onClick={handlePasteRestore}
                     className="w-full py-2.5 rounded-xl bg-[#C8FF00] text-[#09090B] text-xs font-bold"
                   >
-                    确认恢复备份
+                    确认恢复
                   </button>
                 </div>
               )}
@@ -634,12 +642,13 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({
               <button
                 type="button"
                 onClick={async () => {
+                  if (!window.confirm('重新载入会重置预设训练日的目标和动作设置。确认继续？')) return;
                   await loadPersonalSchedulePreset();
-                  setStatusMsg('已载入周一～周六真实课表与全套动作');
+                  setStatusMsg('已载入预设课表');
                 }}
                 className="w-full py-3 rounded-xl bg-[#C8FF00]/10 border border-[#C8FF00]/35 text-[#C8FF00] text-xs font-bold inline-flex items-center justify-center gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" /> 载入 / 重置我的周一～周六课表
+                <Sparkles className="w-3.5 h-3.5" /> 载入预设课表
               </button>
 
               {statusMsg && (

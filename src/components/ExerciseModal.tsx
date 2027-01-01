@@ -13,11 +13,11 @@ interface ExerciseModalProps {
   onClose: () => void;
 }
 
-const SINGLE_MODES: { mode: ExerciseMode; title: string; desc: string }[] = [
-  { mode: 'reps', title: '次数', desc: '引体 / 深蹲 / 俯卧撑' },
-  { mode: 'hold', title: '静态', desc: '俄挺 / 前水平 / 靠墙倒立' },
-  { mode: 'time_block', title: '自由块', desc: '15m 倒立 / 限时循环' },
-  { mode: 'cardio', title: '有氧', desc: '跑步 / 跑步机爬坡' }
+const SINGLE_MODES: { mode: ExerciseMode; title: string }[] = [
+  { mode: 'reps', title: '次数' },
+  { mode: 'hold', title: '静态' },
+  { mode: 'time_block', title: '计时练习' },
+  { mode: 'cardio', title: '有氧' }
 ];
 
 const REST_PRESETS = [0, 60, 90, 120, 150, 180];
@@ -52,7 +52,6 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
   const [recipe, setRecipe] = useState<string[]>(
     initial?.defaultRecipe?.length ? initial.defaultRecipe : ['Swing ×10', '翻站 ×5', '挺举 ×5']
   );
-  const [cue, setCue] = useState(initial?.cue ?? '');
 
   useBackHandler(true, onClose, 40);
 
@@ -92,7 +91,6 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
         mode === 'hold'
           ? Math.max(0, Math.min(60, parseInt(holdPrepStr, 10) || 0))
           : undefined,
-      cue: cue.trim() || undefined,
       createdAt: initial?.createdAt ?? now,
       lastUsedAt: initial?.lastUsedAt ?? now
     };
@@ -128,11 +126,7 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={
-              mode === 'complex'
-                ? '例：壶铃长循环（Swing+翻站+挺举）'
-                : '例：支架俄挺前倾支撑、户外跑步'
-            }
+            placeholder={mode === 'complex' ? '输入复合循环名称' : '输入动作名称'}
             className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090B] border border-[#27272F] text-sm text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
           />
         </div>
@@ -140,8 +134,8 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
         {/* Mode Selection */}
         {!isComplexInit && (
           <div>
-            <label className="block text-xs text-[#A1A1AA] mb-1.5">默认记录模式</label>
-            <div className="grid grid-cols-2 gap-2">
+            <label className="block text-xs text-[#A1A1AA] mb-1.5">记录模式</label>
+            <div className="grid grid-cols-4 gap-2">
               {SINGLE_MODES.map((m) => {
                 const active = mode === m.mode;
                 return (
@@ -149,16 +143,13 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
                     key={m.mode}
                     type="button"
                     onClick={() => handleModeChange(m.mode)}
-                    className={`p-3 rounded-xl border text-left transition ${
+                    className={`py-2.5 px-2 rounded-xl border text-center transition ${
                       active
-                        ? 'bg-[#C8FF00]/12 border-[#C8FF00] text-[#F4F4F5]'
+                        ? 'bg-[#C8FF00]/12 border-[#C8FF00] text-[#C8FF00]'
                         : 'bg-[#0E0E12] border-[#22222A] text-[#A1A1AA] hover:border-[#363642]'
                     }`}
                   >
-                    <div className={`text-sm font-bold ${active ? 'text-[#C8FF00]' : 'text-[#E4E4E7]'}`}>
-                      {m.title}
-                    </div>
-                    <div className="text-xs text-[#71717A] mt-0.5">{m.desc}</div>
+                    <div className="text-xs font-bold">{m.title}</div>
                   </button>
                 );
               })}
@@ -169,7 +160,7 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
         {/* Complex Recipe Editor */}
         {mode === 'complex' && (
           <div>
-            <label className="block text-xs text-[#A1A1AA] mb-1.5">每轮配方步骤（一轮连续完成）</label>
+            <label className="block text-xs text-[#A1A1AA] mb-1.5">每轮步骤</label>
             <div className="space-y-2">
               {recipe.map((step, idx) => (
                 <div key={idx} className="flex items-center gap-2">
@@ -210,12 +201,7 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
         {(mode === 'reps' || mode === 'hold' || mode === 'complex') && (
           <>
             <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#0E0E12] border border-[#22222A] cursor-pointer">
-              <div>
-                <div className="text-sm font-medium text-[#F4F4F5]">记录重量 (kg)</div>
-                <div className="text-xs text-[#71717A] mt-0.5">
-                  负重、壶铃或弹力带换算公斤数开启；纯自重关闭界面更宽敞
-                </div>
-              </div>
+              <div className="text-sm font-medium text-[#F4F4F5]">记录重量</div>
               <input
                 type="checkbox"
                 checked={trackLoad}
@@ -225,7 +211,7 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
             </label>
 
             <div>
-              <label className="block text-xs text-[#A1A1AA] mb-1.5">默认组间休息</label>
+              <label className="block text-xs text-[#A1A1AA] mb-1.5">组间休息</label>
               <div className="grid grid-cols-6 gap-1.5">
                 {REST_PRESETS.map((sec) => {
                   const active = restSec === sec;
@@ -250,7 +236,7 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
             {mode === 'hold' && (
               <div className="space-y-3 pt-1">
                 <div>
-                  <label className="block text-xs text-[#A1A1AA] mb-1.5">点 ▶ 时的默认计时方式</label>
+                  <label className="block text-xs text-[#A1A1AA] mb-1.5">计时方式</label>
                   <div className="grid grid-cols-2 p-1 rounded-xl bg-[#09090B] border border-[#22222A] text-xs font-semibold">
                     <button
                       type="button"
@@ -261,7 +247,7 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
                           : 'text-[#71717A]'
                       }`}
                     >
-                      倒计时（到点自动进休息）
+                      倒计时
                     </button>
                     <button
                       type="button"
@@ -272,15 +258,13 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
                           : 'text-[#71717A]'
                       }`}
                     >
-                      正计时（测极限秒数）
+                      正计时
                     </button>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs text-[#A1A1AA] mb-1.5">
-                    本动作专属准备倒数（秒）
-                  </label>
+                  <label className="block text-xs text-[#A1A1AA] mb-1.5">准备倒数</label>
                   <div className="flex items-center gap-1.5">
                     {[0, 3, 5, 8, 10].map((sec) => (
                       <button
@@ -314,7 +298,7 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
         {/* Default block duration for time_block */}
         {mode === 'time_block' && (
           <div>
-            <label className="block text-xs text-[#A1A1AA] mb-1.5">默认时长（分钟）</label>
+            <label className="block text-xs text-[#A1A1AA] mb-1.5">默认时长</label>
             <div className="flex items-center gap-2">
               {[10, 15, 20].map((m) => (
                 <button
@@ -340,18 +324,6 @@ export const ExerciseModal: React.FC<ExerciseModalProps> = ({
             </div>
           </div>
         )}
-
-        {/* Optional Personal Cue */}
-        <div>
-          <label className="block text-xs text-[#A1A1AA] mb-1.5">个人动作要点（选填，训练时默认折叠）</label>
-          <textarea
-            rows={2}
-            value={cue}
-            onChange={(e) => setCue(e.target.value)}
-            placeholder="例：目标 10–15s · 支架微外八 15° · 锁肘顶圆上背"
-            className="w-full px-3.5 py-2 rounded-xl bg-[#09090B] border border-[#27272F] text-sm text-[#F4F4F5] focus:outline-none focus:border-[#C8FF00]"
-          />
-        </div>
 
         <button
           type="submit"

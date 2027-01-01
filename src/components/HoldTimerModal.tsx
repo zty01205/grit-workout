@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { RunningHold } from '../types';
 import { Settings2 } from 'lucide-react';
 import { playCompleteBeep, playGoBeep, playTickBeep, primeAudio } from '../utils/audio';
 import { useBackHandler } from '../utils/backStack';
@@ -16,11 +17,15 @@ interface HoldTimerModalProps {
     holdTimerMode: 'countdown' | 'stopwatch';
     holdPrepSec: number;
   }) => void;
-  onComplete: (recordedSec: number) => void;
+  resume?: RunningHold;
+  onTimerChange: (startsAt: number | null, countdownSec: number | null) => void;
+  onComplete: (recordedSec: number, finishedAt?: number) => void;
   onClose: () => void;
 }
 
 export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
+  resume,
+  onTimerChange,
   exerciseName,
   setIndex,
   initialTargetSec,
@@ -32,6 +37,12 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
   onComplete,
   onClose
 }) => {
+  // Only consume a saved deadline on mount. Subsequent config edits start a new clock.
+  const saved = useRef(resume).current;
+  if (saved) {
+    initialTimerMode = saved.countdownSec == null ? 'stopwatch' : 'countdown';
+    initialTargetSec = saved.countdownSec;
+  }
   const [timerMode, setTimerMode] = useState<'countdown' | 'stopwatch'>(initialTimerMode);
   const [targetInput, setTargetInput] = useState<string>(
     initialTargetSec && initialTargetSec > 0 ? String(initialTargetSec) : ''
@@ -43,6 +54,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
     initialTimerMode === 'stopwatch' || (initialTargetSec !== null && initialTargetSec > 0);
 
   const [phase, setPhase] = useState<'config' | 'prep' | 'running'>(() => {
+    if (saved) return saved.startsAt > Date.now() ? 'prep' : 'running';
     if (!canAutoStart) return 'config';
     return initialPrepSec > 0 ? 'prep' : 'running';
   });
@@ -71,8 +83,13 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
   useEffect(() => {
     if (!canAutoStart || initialBeepFiredRef.current) return;
     initialBeepFiredRef.current = true;
+    if (saved) {
+      phaseStartRef.current = saved.startsAt - (phase === 'prep' ? parsedPrep * 1000 : 0);
+      return;
+    }
     primeAudio();
     phaseStartRef.current = Date.now();
+    onTimerChange(phaseStartRef.current + parsedPrep * 1000, isCountdown ? parsedTarget : null);
     if (initialPrepSec > 0) {
       lastBeepSecRef.current = initialPrepSec;
       playTickBeep(soundEnabled);
@@ -93,6 +110,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
     primeAudio();
     finishedRef.current = false;
     persistPrefs(timerMode, prepInput);
+    onTimerChange(Date.now() + parsedPrep * 1000, isCountdown ? parsedTarget : null);
 
     if (parsedPrep > 0) {
       phaseStartRef.current = Date.now();
@@ -120,7 +138,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
       if (phase === 'prep') {
         const rem = parsedPrep - diffSec;
         if (rem <= 0) {
-          phaseStartRef.current = now;
+          phaseStartRef.current += parsedPrep * 1000;
           lastBeepSecRef.current = parsedTarget;
           setPhase('running');
           setElapsedSec(0);
@@ -141,7 +159,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
             finishedRef.current = true;
             window.clearInterval(timer);
             playCompleteBeep(soundEnabled, vibrateEnabled);
-            onCompleteRef.current(parsedTarget);
+            onCompleteRef.current(parsedTarget, phaseStartRef.current + parsedTarget * 1000);
           } else if (rem > 0) {
             setDisplaySec(rem);
             if (rem <= 3 && rem !== lastBeepSecRef.current) {
@@ -177,6 +195,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
             <button
               type="button"
               onClick={() => {
+                onTimerChange(null, null);
                 setPhase('config');
                 if (!targetInput) setTargetInput(String(parsedTarget));
               }}
@@ -201,7 +220,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
                   isCountdown ? 'bg-[#C8FF00] text-[#09090B]' : 'text-[#71717A]'
                 }`}
               >
-                倒计时（自动进休息）
+                倒计时
               </button>
               <button
                 type="button"
@@ -213,13 +232,13 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
                   !isCountdown ? 'bg-[#C8FF00] text-[#09090B]' : 'text-[#71717A]'
                 }`}
               >
-                正计时（测极限）
+                正计时
               </button>
             </div>
 
             {isCountdown && (
               <div className="space-y-1.5">
-                <div className="text-xs text-[#A1A1AA]">本组目标秒数</div>
+                <div className="text-xs text-[#A1A1AA]">目标秒数</div>
                 <div className="flex items-center justify-center gap-3">
                   <button
                     type="button"
@@ -251,10 +270,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
             )}
 
             <div className="p-3 rounded-2xl bg-[#09090B] border border-[#22222A] space-y-2 text-left">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[#A1A1AA]">「{exerciseName}」专属准备倒数</span>
-                <span className="text-[#71717A] font-mono">独立记住</span>
-              </div>
+              <div className="text-xs text-[#A1A1AA]">准备倒数</div>
               <div className="flex items-center gap-1.5">
                 {[0, 3, 5, 8, 10].map((sec) => (
                   <button
@@ -300,11 +316,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
               {phase === 'running' ? 's' : ''}
             </div>
             <div className="text-xs mt-3 font-medium text-[#A1A1AA]">
-              {phase === 'prep'
-                ? '准备就位…'
-                : isCountdown
-                ? '倒计时进行中 · 归零自动响铃并进入组间休息'
-                : '正计时进行中 · 结束后点停止并填入'}
+              {phase === 'prep' ? '准备' : isCountdown ? '倒计时' : '正计时'}
             </div>
           </div>
         )}
@@ -332,6 +344,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
               type="button"
               onClick={() => {
                 phaseStartRef.current = Date.now();
+                onTimerChange(phaseStartRef.current, isCountdown ? parsedTarget : null);
                 setPhase('running');
                 setElapsedSec(0);
                 setDisplaySec(isCountdown ? parsedTarget : 0);
