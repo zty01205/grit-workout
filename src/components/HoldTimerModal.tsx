@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { RunningHold } from '../types';
-import { Settings2 } from 'lucide-react';
+import { ChevronDown, Settings2 } from 'lucide-react';
 import { playCompleteBeep, playGoBeep, playTickBeep, primeAudio } from '../utils/audio';
 import { useBackHandler } from '../utils/backStack';
 import { selectAllOnFocus } from '../utils/input';
@@ -17,6 +17,8 @@ interface HoldTimerModalProps {
     holdTimerMode: 'countdown' | 'stopwatch';
     holdPrepSec: number;
   }) => void;
+  minimized: boolean;
+  onMinimize: () => void;
   resume?: RunningHold;
   onTimerChange: (startsAt: number | null, countdownSec: number | null) => void;
   onComplete: (recordedSec: number, finishedAt?: number) => void;
@@ -25,6 +27,8 @@ interface HoldTimerModalProps {
 
 export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
   resume,
+  minimized,
+  onMinimize,
   onTimerChange,
   exerciseName,
   setIndex,
@@ -77,7 +81,7 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  useBackHandler(true, onClose, 40);
+  useBackHandler(!minimized, phase === 'config' ? onClose : onMinimize, 40);
 
   // Play initial audio cue when auto-launching
   useEffect(() => {
@@ -183,7 +187,9 @@ export const HoldTimerModal: React.FC<HoldTimerModalProps> = ({
       <div className="w-full max-w-md bg-[#141418] border-t sm:border border-[#2C2C35] rounded-t-3xl sm:rounded-3xl p-6 text-center space-y-5 animate-slide-up safe-bottom">
         {/* Header with Settings Toggle */}
         <div className="flex items-center justify-between gap-2">
-          <div className="text-left min-w-0">
+          {phase !== 'config' && <button type="button" aria-label="收起训练" onClick={onMinimize}
+            className="p-2 rounded-full bg-[#24242b]"><ChevronDown size={18}/></button>}
+          <div className="text-left min-w-0 flex-1">
             <div className="text-sm font-bold text-[#F4F4F5] truncate">{exerciseName}</div>
             <div className="text-xs font-mono text-[#71717A]">
               第 {setIndex + 1} 组 · {isCountdown ? `倒计时 ${parsedTarget}s` : '正计时'}

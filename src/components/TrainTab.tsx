@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { db } from '../db/database';
 import { loadPersonalSchedulePreset } from '../db/presets';
-import type { Exercise, Routine, RoutineItem } from '../types';
+import type { ActiveWorkoutState, Exercise, Routine, RoutineItem } from '../types';
 import { formatLoadDisplay } from '../utils/export';
 import { getNormalizedPlannedSets } from '../utils/workoutBuilder';
 import { useBackHandler } from '../utils/backStack';
@@ -43,6 +43,7 @@ function groupPlannedRuns(
 }
 
 interface TrainTabProps {
+  activeWorkout: ActiveWorkoutState | null;
   routines: Routine[];
   exercises: Exercise[];
   onStartRoutine: (routine: Routine) => void;
@@ -59,6 +60,7 @@ function formatLastAgo(ts?: number): string {
 }
 
 export const TrainTab: React.FC<TrainTabProps> = ({
+  activeWorkout,
   routines,
   exercises,
   onStartRoutine,
@@ -89,11 +91,11 @@ export const TrainTab: React.FC<TrainTabProps> = ({
         <div className="flex items-center gap-1.5 text-xs font-mono font-bold tracking-[.16em] text-[#C8FF00]">
           <Zap size={15} fill="currentColor" /> GRIT
         </div>
-        <h1 className="mt-2 text-[28px] font-bold tracking-tight">开始训练</h1>
+        <h1 className="mt-2 text-[28px] font-bold tracking-tight">{activeWorkout ? '训练计划' : '开始训练'}</h1>
       </header>
-      <button type="button" onClick={onStartBlank} className="quick-start">
+      {!activeWorkout && <button type="button" onClick={onStartBlank} className="quick-start">
         <Play size={17} fill="currentColor" /> 自由开练
-      </button>
+      </button>}
       <div className="flex items-center justify-between pt-2">
         <h2 className="font-semibold text-base">我的训练日</h2>
         <button type="button" onClick={() => setEditingRoutine('new')}
@@ -149,13 +151,13 @@ export const TrainTab: React.FC<TrainTabProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <button
+                {activeWorkout?.routineId !== previewRoutine.id && <button
                   type="button"
                   onClick={() => setEditingRoutine(previewRoutine)}
                   className="px-3 py-1.5 rounded-xl bg-[#1E1E26] hover:bg-[#272732] border border-[#2C2C35] text-xs font-semibold text-[#E4E4E7] inline-flex items-center gap-1"
                 >
                   <Pencil className="w-3.5 h-3.5" /> 编辑
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={() => setPreviewRoutineId(null)}
@@ -275,7 +277,7 @@ export const TrainTab: React.FC<TrainTabProps> = ({
                 }}
                 className="w-full py-4 rounded-2xl bg-[#C8FF00] text-[#09090B] text-base font-bold tracking-wide inline-flex items-center justify-center gap-2 active:scale-[0.98] transition"
               >
-                <Play className="w-4 h-4 fill-current" /> 开始训练
+                <Play className="w-4 h-4 fill-current" /> {activeWorkout ? '返回进行中的训练' : '开始训练'}
               </button>
             </div>
           </div>

@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { GripVertical, Plus, Search, Trash2, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Plus, Search, Trash2, X } from 'lucide-react';
 import { db, uid } from '../db/database';
 import type { Exercise, PlannedSet, Routine, RoutineItem } from '../types';
 import { MODE_LABELS } from '../types';
 import { useBackHandler } from '../utils/backStack';
 import { selectAllOnFocus } from '../utils/input';
+import { ExerciseOrder, OrderButton } from './ExerciseOrder';
 import { ExerciseModal } from './ExerciseModal';
 
 interface RoutineEditorModalProps {
@@ -118,21 +119,8 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
     forceComplex?: boolean;
   } | null>(null);
 
-  // Pointer drag-to-reorder state
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dragTranslateY, setDragTranslateY] = useState(0);
-  const formRef = useRef<HTMLFormElement | null>(null);
+  const [sorting, setSorting] = useState(false);
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  const dragMetaRef = useRef<{
-    id: string;
-    pointerId: number;
-    startClientY: number;
-    lastClientY: number;
-    startOffsetTop: number;
-    startScrollTop: number;
-  } | null>(null);
 
   useBackHandler(true, onClose, 20);
   useBackHandler(
@@ -143,158 +131,6 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
     },
     30
   );
-
-  const recalcDragTranslate = useCallback(() => {
-    const meta = dragMetaRef.current;
-    if (!meta) return;
-    const el = itemRefs.current[meta.id];
-    const formEl = formRef.current;
-    if (!el || !formEl) return;
-    const nextY =
-      meta.lastClientY -
-      meta.startClientY -
-      (el.offsetTop - meta.startOffsetTop) +
-      (formEl.scrollTop - meta.startScrollTop);
-    setDragTranslateY(nextY);
-  }, []);
-
-  const checkSwap = useCallback((clientY: number) => {
-    const meta = dragMetaRef.current;
-    if (!meta) return;
-    const list = itemsRef.current;
-    const currIdx = list.findIndex((x) => x.id === meta.id);
-    if (currIdx === -1) return;
-
-    if (currIdx < list.length - 1) {
-      const nextEl = itemRefs.current[list[currIdx + 1].id];
-      if (nextEl) {
-        const rect = nextEl.getBoundingClientRect();
-        if (clientY > rect.top + rect.height * 0.5) {
-          const next = [...list];
-          const tmp = next[currIdx];
-          next[currIdx] = next[currIdx + 1];
-          next[currIdx + 1] = tmp;
-          itemsRef.current = next;
-          setItems(next);
-          navigator.vibrate?.(10);
-          return;
-        }
-      }
-    }
-
-    if (currIdx > 0) {
-      const prevEl = itemRefs.current[list[currIdx - 1].id];
-      if (prevEl) {
-        const rect = prevEl.getBoundingClientRect();
-        if (clientY < rect.top + rect.height * 0.5) {
-          const next = [...list];
-          const tmp = next[currIdx];
-          next[currIdx] = next[currIdx - 1];
-          next[currIdx - 1] = tmp;
-          itemsRef.current = next;
-          setItems(next);
-          navigator.vibrate?.(10);
-        }
-      }
-    }
-  }, []);
-
-  // Re-sync visual transform immediately after React commits a reorder (zero flicker)
-  useLayoutEffect(() => {
-    if (draggingId) {
-      recalcDragTranslate();
-    }
-  }, [items, draggingId, recalcDragTranslate]);
-
-  useEffect(() => {
-    if (!draggingId) return;
-
-    const handlePointerMove = (e: PointerEvent) => {
-      const meta = dragMetaRef.current;
-      if (!meta || e.pointerId !== meta.pointerId) return;
-      meta.lastClientY = e.clientY;
-      checkSwap(e.clientY);
-      recalcDragTranslate();
-    };
-
-    const finishDrag = (e: PointerEvent) => {
-      const meta = dragMetaRef.current;
-      if (!meta || e.pointerId !== meta.pointerId) return;
-      dragMetaRef.current = null;
-      setDraggingId(null);
-      setDragTranslateY(0);
-    };
-
-    // Auto-scroll container when dragging near top/bottom edges
-    let rafId = 0;
-    const edgeThreshold = 56;
-    const autoScrollLoop = () => {
-      const meta = dragMetaRef.current;
-      const formEl = formRef.current;
-      if (meta && formEl) {
-        const rect = formEl.getBoundingClientRect();
-        let scrollDelta = 0;
-        if (meta.lastClientY < rect.top + edgeThreshold && formEl.scrollTop > 0) {
-          const ratio = Math.min(1, (rect.top + edgeThreshold - meta.lastClientY) / edgeThreshold);
-          scrollDelta = -Math.ceil(ratio * 10);
-        } else if (
-          meta.lastClientY > rect.bottom - edgeThreshold &&
-          formEl.scrollTop < formEl.scrollHeight - formEl.clientHeight
-        ) {
-          const ratio = Math.min(
-            1,
-            (meta.lastClientY - (rect.bottom - edgeThreshold)) / edgeThreshold
-          );
-          scrollDelta = Math.ceil(ratio * 10);
-        }
-
-        if (scrollDelta !== 0) {
-          formEl.scrollTop += scrollDelta;
-          checkSwap(meta.lastClientY);
-          recalcDragTranslate();
-        }
-      }
-      rafId = requestAnimationFrame(autoScrollLoop);
-    };
-    rafId = requestAnimationFrame(autoScrollLoop);
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', finishDrag);
-    window.addEventListener('pointercancel', finishDrag);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', finishDrag);
-      window.removeEventListener('pointercancel', finishDrag);
-    };
-  }, [draggingId, checkSwap, recalcDragTranslate]);
-
-  const handleDragStart = (id: string, e: React.PointerEvent<HTMLDivElement>) => {
-    if (items.length <= 1) return;
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const el = itemRefs.current[id];
-    const formEl = formRef.current;
-    if (!el || !formEl) return;
-
-    // Dismiss any focused input before dragging
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-
-    e.preventDefault();
-    dragMetaRef.current = {
-      id,
-      pointerId: e.pointerId,
-      startClientY: e.clientY,
-      lastClientY: e.clientY,
-      startOffsetTop: el.offsetTop,
-      startScrollTop: formEl.scrollTop
-    };
-    setDragTranslateY(0);
-    setDraggingId(id);
-    navigator.vibrate?.(12);
-  };
 
   const addExerciseItem = (ex: Exercise) => {
     setPickerOpen(false);
@@ -373,14 +209,12 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
       <form
-        ref={formRef}
         onSubmit={handleSubmit}
-        className={`w-full max-w-md bg-[#141418] border-t sm:border border-[#2C2C35] rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[92vh] overflow-y-auto animate-slide-up safe-bottom ${
-          draggingId ? 'select-none' : ''
-        }`}
+        className="w-full max-w-md bg-[#141418] border-t sm:border border-[#2C2C35] rounded-t-3xl sm:rounded-3xl px-5 pb-5 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain animate-slide-up safe-bottom"
       >
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold">{initial ? '编辑训练日' : '新建训练日'}</h3>
+        <div className="sticky top-0 z-10 -mx-1 px-1 border-b border-[#26262e] bg-[#141418] flex items-center gap-2 pt-3 pb-2">
+          <h3 className="text-base font-bold flex-1">{initial ? '编辑训练日' : '新建训练日'}</h3>
+          {items.length > 1 && <OrderButton onClick={() => setSorting(true)} />}
           <button
             type="button"
             onClick={onClose}
@@ -409,7 +243,6 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
 
           {items.map((it, idx) => {
             const isRepsOrHold = it.mode === 'reps' || it.mode === 'hold';
-            const isDragging = draggingId === it.id;
 
             return (
               <div
@@ -417,36 +250,10 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
                 ref={(el) => {
                   itemRefs.current[it.id] = el;
                 }}
-                style={
-                  isDragging
-                    ? { transform: `translate3d(0, ${dragTranslateY}px, 0) scale(1.015)` }
-                    : undefined
-                }
-                className={`plan-card p-3 rounded-2xl border space-y-2.5 ${
-                  isDragging
-                    ? 'relative z-20 bg-[#18181F] border-[#C8FF00]/70 shadow-2xl shadow-black/70'
-                    : draggingId
-                    ? 'bg-[#0E0E12] border-[#22222A] opacity-80 transition-opacity'
-                    : 'bg-[#0E0E12] border-[#22222A]'
-                }`}
+                className="plan-card p-3 rounded-2xl border space-y-2.5 bg-[#0E0E12] border-[#22222A]"
               >
-                {/* Item Header — drag handle on the left/title area */}
                 <div className="flex items-center justify-between gap-2">
-                  <div
-                    onPointerDown={(e) => handleDragStart(it.id, e)}
-                    className={`min-w-0 flex-1 flex items-center gap-1.5 py-0.5 select-none ${
-                      items.length > 1
-                        ? 'touch-none cursor-grab active:cursor-grabbing'
-                        : ''
-                    }`}
-                  >
-                    {items.length > 1 && (
-                      <GripVertical
-                        className={`w-4 h-4 shrink-0 transition-colors ${
-                          isDragging ? 'text-[#C8FF00]' : 'text-[#52525B]'
-                        }`}
-                      />
-                    )}
+                  <div className="min-w-0 flex-1 flex items-center gap-1.5 py-0.5">
                     <span className="text-xs font-mono text-[#9898A4]">{idx + 1}.</span>
                     <span className="text-sm font-bold text-[#F4F4F5] truncate">
                       {it.exerciseName}
@@ -746,6 +553,13 @@ export const RoutineEditorModal: React.FC<RoutineEditorModalProps> = ({
           </button>
         </div>
       </form>
+
+      {sorting && <ExerciseOrder items={items}
+        describe={item => item.sets.length
+          ? item.sets.length + (item.mode === 'complex' ? ' 轮' : ' 组') + ' · ' + MODE_LABELS[item.mode]
+          : MODE_LABELS[item.mode]}
+        onClose={() => setSorting(false)}
+        onApply={ordered => { setItems(ordered); setSorting(false); }} />}
 
       {/* Nested Exercise Picker */}
       {pickerOpen && (

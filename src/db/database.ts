@@ -31,8 +31,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultRestSec: 90,
   prepCountdownSec: 3,
   soundEnabled: true,
-  vibrateEnabled: true,
-  keepAwake: true
+  vibrateEnabled: true
 };
 
 export async function ensureSettings(): Promise<AppSettings> {

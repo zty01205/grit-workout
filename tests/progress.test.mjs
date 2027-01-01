@@ -95,3 +95,35 @@ test('empty, zero, negative and malformed reps are not results', () => {
   for (const bad of ['', ' ', '0', '-1', 'NaN', '2.5','1e2']) assert.equal(validQuantity(bad),false);
   assert.equal(validQuantity('12'),true);
 });
+
+test('reordering is optional and follows row IDs even when two exercises share a name', async () => {
+  const second = { ...plan, id:'b', restSec:180 };
+  const entries = [await perform(['9','8','8'], second), await perform(['8','8','8'])];
+  const original = [plan,second];
+  const changes = planChanges(original, entries);
+  const order = changes.find(c => c.key === 'order');
+  assert.equal(order.suggested, false);
+  const progress = changes.find(c => c.suggested).apply(original);
+  assert.deepEqual(progress.map(i => i.id), [plan.id,second.id]);
+  const next = order.apply(progress);
+  assert.deepEqual(next.map(i => i.id), [second.id,plan.id]);
+  assert.equal(next[0].plannedSets[0].value,'9');
+  assert.equal(next[0].restSec,180);
+  assert.equal(next[1],plan);
+});
+
+test('reordering cannot silently add or drop other routine items', async () => {
+  const second = { ...plan, id:'b' };
+  const third = { ...plan, id:'c' };
+  const original = [plan,second,third];
+  const extra = await perform(['8']);
+  extra.routineItemId = undefined;
+  const changes = planChanges(original,[await perform([],third),extra,await perform([],plan)]);
+  const order = changes.find(c => c.key === 'order');
+  assert.deepEqual(order.apply(original),[third,second,plan]);
+  const all = changes.reduce((list,c) => c.apply(list),original);
+  assert.equal(all.length,3);
+  assert.equal(all[0],third);
+  assert.equal(all[2],plan);
+  assert.equal(all[1].targetSets,1);
+});

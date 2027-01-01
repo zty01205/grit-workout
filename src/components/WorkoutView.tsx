@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Clock,
@@ -7,7 +7,7 @@ import {
   Play,
   Plus,
   Search,
-  Sun,
+  ChevronDown,
   Trash2,
   X
 } from 'lucide-react';
@@ -23,13 +23,15 @@ import type {
 } from '../types';
 import { MODE_LABELS } from '../types';
 import { calculatePace, formatHMS, formatMS } from '../utils/export';
-import { playCompleteBeep, playTickBeep, primeAudio, requestWakeLock } from '../utils/audio';
+import { playCompleteBeep, playTickBeep, primeAudio } from '../utils/audio';
 import {
   buildEntryFromExercise,
   entriesToRoutineItems
 } from '../utils/workoutBuilder';
 import { completedCount, validQuantity, planChanges } from '../utils/progress';
 import { ExerciseHistory } from './ExerciseHistory';
+import { useTrainingScreen } from '../utils/useTrainingScreen';
+import { ExerciseOrder, OrderButton } from './ExerciseOrder';
 import { HoldTimerModal } from './HoldTimerModal';
 import { RestTimerBar } from './RestTimerBar';
 import { ExerciseModal } from './ExerciseModal';
@@ -43,6 +45,8 @@ interface WorkoutViewProps {
   sessions: WorkoutSession[];
   onChange: React.Dispatch<React.SetStateAction<ActiveWorkoutState | null>>;
   onFinish: (session: WorkoutSession) => void;
+  minimized: boolean;
+  onMinimize: () => void;
   onDiscard: () => void;
 }
 
@@ -55,14 +59,15 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
   settings,
   onChange,
   onFinish,
+  minimized,
+  onMinimize,
   onDiscard
 }) => {
   const [elapsedSec, setElapsedSec] = useState<number>(() =>
     Math.max(0, Math.floor((Date.now() - workout.startedAt) / 1000))
   );
-  const [optionsOpen, setOptionsOpen] = useState(false);
-  const [wakeActive, setWakeActive] = useState(false);
-  const wakeRef = useRef<WakeLockSentinel | null>(null);
+  const [sorting, setSorting] = useState(false);
+  useTrainingScreen();
 
   const [runningHold, setRunningHold] = useState<RunningHold | undefined>(workout.timers?.hold);
   const [restState, setRestState] = useState(() => {
@@ -122,33 +127,6 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
     }, 500);
     return () => window.clearInterval(id);
   }, [workout.startedAt]);
-
-  // Wake Lock management
-  const enableWakeLock = useCallback(async () => {
-    const lock = await requestWakeLock();
-    if (lock) {
-      wakeRef.current = lock;
-      setWakeActive(true);
-      lock.addEventListener('release', () => setWakeActive(false));
-    }
-  }, []);
-
-  useEffect(() => {
-    if (settings.keepAwake) {
-      enableWakeLock();
-    }
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && settings.keepAwake && !wakeRef.current) {
-        enableWakeLock();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-      wakeRef.current?.release().catch(() => {});
-      wakeRef.current = null;
-    };
-  }, [settings.keepAwake, enableWakeLock]);
 
   // Check countdown completion for running time_block cards
   useEffect(() => {
@@ -504,8 +482,7 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
     }
   };
 
-  useBackHandler(true, handleDiscardClick, 5);
-  useBackHandler(optionsOpen, () => setOptionsOpen(false), 30);
+  useBackHandler(!minimized, onMinimize, 5);
   useBackHandler(restPickerIdx !== null, () => setRestPickerIdx(null), 30);
   useBackHandler(holdConfigIdx !== null, () => setHoldConfigIdx(null), 30);
   useBackHandler(menuIdx !== null, () => setMenuIdx(null), 30);
@@ -529,9 +506,9 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
       {/* Top Sticky Header */}
       <header className="sticky top-0 z-30 bg-[#09090B]/95 backdrop-blur-md border-b border-[#1E1E24] px-4 pb-3 safe-top">
         <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
-          <button type="button" aria-label="训练选项" onClick={() => setOptionsOpen(true)}
-            className="w-10 h-10 flex items-center justify-center text-[#C1C1CD] rounded-full bg-[#19191D]">
-            <MoreHorizontal size={20}/>
+          <button type="button" aria-label="收起训练" title="收起训练" onClick={onMinimize}
+            className="w-10 h-10 shrink-0 flex items-center justify-center text-[#E0E0EB] rounded-full bg-[#1B1B20]">
+            <ChevronDown size={22}/>
           </button>
 
           <div className="min-w-0 flex-1 pl-1">
@@ -544,12 +521,13 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
                 className="w-full bg-transparent text-sm font-bold text-[#F4F4F5] focus:outline-none border-b border-transparent focus:border-[#C8FF00]"
               />
             )}
-            <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-[#A1A1AA] mt-0.5">
+            <div className="flex items-center gap-1.5 text-xs tabular-nums whitespace-nowrap text-[#A1A1AA] mt-0.5">
               <span>{formatHMS(elapsedSec)}</span>
-              {totalSets > 0 && <span>· 已完成 {completedSetsCount}/{totalSets}</span>}
+              {totalSets > 0 && <span>· {completedSetsCount}/{totalSets}</span>}
             </div>
           </div>
 
+          {workout.entries.length > 1 && <OrderButton onClick={() => setSorting(true)} />}
           <button
             type="button"
             onClick={openSettlement}
@@ -564,30 +542,19 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
         </div>}
       </header>
 
-      {optionsOpen && (
-        <div onClick={() => setOptionsOpen(false)} className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center">
-          <div role="dialog" aria-label="训练选项" onClick={e => e.stopPropagation()}
-            className="w-full max-w-md bg-[#151519] rounded-t-3xl sm:rounded-3xl p-5 space-y-3 safe-bottom animate-slide-up">
-            <div className="flex justify-between items-center">
-              <h3 className="font-semibold">训练选项</h3>
-              <button aria-label="关闭选项" className="p-2" onClick={() => setOptionsOpen(false)}><X size={18}/></button>
-            </div>
-            <button type="button" aria-pressed={wakeActive} onClick={async () => {
-              if (!wakeActive) await enableWakeLock();
-              else {
-                await wakeRef.current?.release().catch(() => {});
-                wakeRef.current = null;
-                setWakeActive(false);
-              }
-            }} className="w-full bg-[#24242B] p-4 rounded-xl text-sm flex items-center gap-2">
-              <Sun size={16}/>保持亮屏
-              <span className="ml-auto text-[#C1C1C9]">{wakeActive ? '已开启' : '未开启'}</span>
-            </button>
-            <button type="button" onClick={handleDiscardClick}
-              className="w-full text-sm text-[#FF8276] py-4 rounded-xl bg-[#FF453A]/10">放弃本次训练</button>
-          </div>
-        </div>
-      )}
+      {sorting && <ExerciseOrder items={workout.entries}
+        describe={entry => {
+          const total = entry.sets?.length ?? entry.rounds?.length ?? 1;
+          return MODE_LABELS[entry.mode] + ' · 已完成 ' + completedCount(entry) + '/' + total;
+        }}
+        onClose={() => setSorting(false)}
+        onApply={ordered => {
+          setSorting(false);
+          const changed = ordered.find((entry,i) => entry.id !== workout.entries[i].id);
+          if (!changed) return;
+          onChange(current => current && { ...current, entries: ordered });
+          requestAnimationFrame(() => document.getElementById(changed.id)?.scrollIntoView({ block: 'start' }));
+        }} />}
 
       {/* Main Scrollable Entries */}
       <main className="max-w-lg mx-auto px-3.5 pt-3.5 space-y-3.5">
@@ -1212,6 +1179,8 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
             <Plus className="w-4 h-4 text-[#A1A1AA]" /> 添加复合循环
           </button>
         </div>
+        <button type="button" onClick={handleDiscardClick}
+          className="w-full py-4 text-sm text-[#D99792]">放弃本次训练</button>
       </main>
 
       {/* Floating Rest Timer Bar */}
@@ -1251,6 +1220,8 @@ export const WorkoutView: React.FC<WorkoutViewProps> = ({
 
         return (
           <HoldTimerModal
+            minimized={minimized}
+            onMinimize={onMinimize}
             resume={runningHold}
             onTimerChange={(startsAt, countdownSec) => {
               setRunningHold(startsAt == null ? undefined : { ...holdModal, startsAt, countdownSec });

@@ -120,7 +120,6 @@ export interface AppSettings {
   prepCountdownSec: number;
   soundEnabled: boolean;
   vibrateEnabled: boolean;
-  keepAwake: boolean;
 }
 
 export interface RunningHold {

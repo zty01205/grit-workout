@@ -46,6 +46,7 @@ export function planChanges(original: RoutineItem[] | undefined, entries: Sessio
   if (!original) return [];
   const changes: PlanChange[] = [];
   const used = new Set<string>();
+  const order: string[] = [];
   for (const entry of entries) {
     const item = entry.routineItemId
       ? original.find(o => o.id === entry.routineItemId)
@@ -53,12 +54,16 @@ export function planChanges(original: RoutineItem[] | undefined, entries: Sessio
     const rows = entry.sets ?? entry.rounds ?? [];
     const [next] = entriesToRoutineItems([entry]);
     const title = entry.exerciseName;
-    if (item) used.add(item.id);
+    if (item) {
+      used.add(item.id);
+      order.push(item.id);
+    }
     if (!item || item.exerciseId !== entry.exerciseId || item.mode !== entry.mode) {
       if (!completedCount(entry)) continue;
       const [replacement] = entriesToRoutineItems([{
         ...entry, sets: entry.sets?.filter(s => s.done), rounds: entry.rounds?.filter(r => r.done)
       }]);
+      if (!item) order.push(replacement.id);
       changes.push({
         key: entry.id, title, suggested: false,
         detail: item ? '替换「' + item.exerciseName + '」' : '加入训练日 · ' + replacement.targetSets + (entry.rounds ? ' 轮' : ' 组'),
@@ -104,6 +109,24 @@ export function planChanges(original: RoutineItem[] | undefined, entries: Sessio
     if (used.has(item.id)) continue;
     changes.push({ key: 'remove-' + item.id, title: item.exerciseName, detail: '从下次计划移除',
       suggested: false, apply: items => items.filter(o => o.id !== item.id) });
+  }
+  // Apply ordering last. An unselected addition/removal must not affect the plan.
+  const positions = new Map(order.map((id, i) => [id, i]));
+  const defaultOrder = [
+    ...original.filter(o => used.has(o.id)).map(o => o.id),
+    ...order.filter(id => !used.has(id))
+  ];
+  if (order.some((id, i) => defaultOrder[i] !== id)) {
+    changes.push({
+      key: 'order', title: '沿用本次动作顺序', suggested: false,
+      detail: entries.map(e => e.exerciseName).join(' → '),
+      apply: items => {
+        const sorted = items.filter(item => positions.has(item.id))
+          .sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
+        let index = 0;
+        return items.map(item => positions.has(item.id) ? sorted[index++] : item);
+      }
+    });
   }
   return changes;
 }

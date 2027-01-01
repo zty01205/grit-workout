@@ -7,6 +7,7 @@ import type { ActiveWorkoutState, Routine } from './types';
 import { buildEntryFromExercise } from './utils/workoutBuilder';
 import { dispatchBackAction } from './utils/backStack';
 import { TrainTab } from './components/TrainTab';
+import { ResumeWorkout } from './components/ResumeWorkout';
 import { WorkoutView } from './components/WorkoutView';
 import { HistoryTab } from './components/HistoryTab';
 import { LibraryTab } from './components/LibraryTab';
@@ -17,6 +18,8 @@ type TabKey = 'train' | 'history' | 'library';
 
 export function App() {
   const [tab, setTab] = useState<TabKey>('train');
+  const [collapsed, setCollapsed] = useState(false);
+  const workoutScroll = useRef(0);
   const [savedAt, setSavedAt] = useState<number>();
   const tabRef = useRef<TabKey>(tab);
   tabRef.current = tab;
@@ -44,9 +47,17 @@ export function App() {
     }
   });
 
+  const expanded = !!activeWorkout && !collapsed;
   useLayoutEffect(() => {
-    window.scrollTo(0, 0);
-  }, [tab, activeWorkout?.startedAt]);
+    if (!activeWorkout) workoutScroll.current = 0;
+    window.scrollTo(0, expanded ? workoutScroll.current : 0);
+  }, [tab, expanded, activeWorkout?.startedAt]);
+
+  const minimize = () => {
+    workoutScroll.current = window.scrollY;
+    setCollapsed(true);
+  };
+  const resume = () => setCollapsed(false);
 
   useEffect(() => {
     ensureSettings();
@@ -55,6 +66,7 @@ export function App() {
   // Intercept Android hardware / edge-swipe back button
   useEffect(() => {
     let cleanup: (() => void) | undefined;
+    let disposed = false;
     let toastTimer: number | undefined;
 
     CapApp.addListener('backButton', () => {
@@ -79,13 +91,15 @@ export function App() {
       }
     })
       .then((handle) => {
-        cleanup = () => handle.remove();
+        if (disposed) void handle.remove();
+        else cleanup = () => handle.remove();
       })
       .catch(() => {
         // Running in standard web browser without Capacitor native bridge
       });
 
     return () => {
+      disposed = true;
       window.clearTimeout(toastTimer);
       cleanup?.();
     };
@@ -110,6 +124,7 @@ export function App() {
   const settings = useLiveQuery(() => db.settings.get('default'), []) ?? DEFAULT_SETTINGS;
 
   const handleStartRoutine = async (routine: Routine) => {
+    if (activeWorkout) return resume();
     const allEx = await db.exercises.toArray();
     const byId = Object.fromEntries(allEx.map((e) => [e.id, e]));
 
@@ -141,6 +156,7 @@ export function App() {
   };
 
   const handleStartBlank = () => {
+    if (activeWorkout) return resume();
     setActiveWorkout({
       routineName: '自由训练',
       startedAt: Date.now(),
@@ -148,87 +164,92 @@ export function App() {
     });
   };
 
-  if (activeWorkout) {
-    return (
-      <WorkoutView
-        workout={activeWorkout}
-        exercises={exercises}
-        settings={settings}
-        onChange={setActiveWorkout}
-        sessions={sessions}
-        onFinish={(session) => {
-          setSavedAt(session.startedAt);
-          setActiveWorkout(null);
-          setTab('history');
-        }}
-        onDiscard={() => setActiveWorkout(null)}
-      />
-    );
-  }
-
   return (
     <div className="min-h-screen bg-[#09090B] text-[#F4F4F5]">
-      {tab === 'train' && (
-        <TrainTab
-          routines={routines}
-          exercises={exercises}
-          onStartRoutine={handleStartRoutine}
-          onStartBlank={handleStartBlank}
-        />
+      {activeWorkout && (
+        <div hidden={collapsed}>
+          <WorkoutView
+            workout={activeWorkout}
+            minimized={collapsed}
+            onMinimize={minimize}
+            exercises={exercises}
+            settings={settings}
+            onChange={setActiveWorkout}
+            sessions={sessions}
+            onFinish={(session) => {
+              setSavedAt(session.startedAt);
+              setActiveWorkout(null);
+              setTab('history');
+            }}
+            onDiscard={() => { setActiveWorkout(null); setTab('train'); }}
+          />
+        </div>
       )}
+      {!expanded && <div className={activeWorkout ? 'pb-20' : ''}>
+        {tab === 'train' && (
+          <TrainTab
+            routines={routines}
+            exercises={exercises}
+            activeWorkout={activeWorkout}
+            onStartRoutine={handleStartRoutine}
+            onStartBlank={handleStartBlank}
+          />
+        )}
 
-      {tab === 'history' && <HistoryTab sessions={sessions} savedAt={savedAt} />}
+        {tab === 'history' && <HistoryTab sessions={sessions} savedAt={savedAt} />}
 
-      {tab === 'library' && (
-        <LibraryTab exercises={exercises} sessions={sessions} settings={settings} />
-      )}
+        {tab === 'library' && (
+          <LibraryTab activeWorkout={activeWorkout} exercises={exercises} sessions={sessions} settings={settings} />
+        )}
 
-      {/* Exit Confirmation Toast on Home Root */}
-      {exitToastVisible && (
-        <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center pointer-events-none px-4">
-          <div className="px-4 py-2 rounded-full bg-[#1E1E26] border border-[#32323E] text-xs font-medium text-[#F4F4F5] shadow-xl animate-slide-up">
-            再按一次返回退出 GRIT
+        {/* Exit Confirmation Toast on Home Root */}
+        {exitToastVisible && (
+          <div className="fixed bottom-24 inset-x-0 z-50 flex justify-center pointer-events-none px-4">
+            <div className="px-4 py-2 rounded-full bg-[#1E1E26] border border-[#32323E] text-xs font-medium text-[#F4F4F5] shadow-xl animate-slide-up">
+              再按一次返回退出 GRIT
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Fixed Bottom 3-Tab Navigation */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#0D0D10]/95 backdrop-blur-md border-t border-[#1E1E24] safe-bottom">
-        <div className="max-w-lg mx-auto grid grid-cols-3 pt-2 pb-1">
-          <button
-            type="button"
-            onClick={() => setTab('train')}
-            className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold transition ${
-              tab === 'train' ? 'text-[#C8FF00]' : 'text-[#71717A] hover:text-[#A1A1AA]'
-            }`}
-          >
-            <Zap className={`w-5 h-5 ${tab === 'train' ? 'fill-current' : ''}`} />
-            <span>开练</span>
-          </button>
+        {/* Fixed Bottom 3-Tab Navigation */}
+        <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#0D0D10]/95 backdrop-blur-md border-t border-[#1E1E24] safe-bottom">
+          {activeWorkout && <ResumeWorkout workout={activeWorkout} onResume={resume} />}
+          <div className="max-w-lg mx-auto grid grid-cols-3 pt-2 pb-1">
+            <button
+              type="button"
+              onClick={() => setTab('train')}
+              className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold transition ${
+                tab === 'train' ? 'text-[#C8FF00]' : 'text-[#71717A] hover:text-[#A1A1AA]'
+              }`}
+            >
+              <Zap className={`w-5 h-5 ${tab === 'train' ? 'fill-current' : ''}`} />
+              <span>开练</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => { setSavedAt(undefined); setTab('history'); }}
-            className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold transition ${
-              tab === 'history' ? 'text-[#C8FF00]' : 'text-[#71717A] hover:text-[#A1A1AA]'
-            }`}
-          >
-            <BarChart3 className="w-5 h-5" />
-            <span>历史</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => { setSavedAt(undefined); setTab('history'); }}
+              className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold transition ${
+                tab === 'history' ? 'text-[#C8FF00]' : 'text-[#71717A] hover:text-[#A1A1AA]'
+              }`}
+            >
+              <BarChart3 className="w-5 h-5" />
+              <span>历史</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setTab('library')}
-            className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold transition ${
-              tab === 'library' ? 'text-[#C8FF00]' : 'text-[#71717A] hover:text-[#A1A1AA]'
-            }`}
-          >
-            <List className="w-5 h-5" />
-            <span>动作库</span>
-          </button>
-        </div>
-      </nav>
+            <button
+              type="button"
+              onClick={() => setTab('library')}
+              className={`flex flex-col items-center gap-1 py-1 text-xs font-semibold transition ${
+                tab === 'library' ? 'text-[#C8FF00]' : 'text-[#71717A] hover:text-[#A1A1AA]'
+              }`}
+            >
+              <List className="w-5 h-5" />
+              <span>动作库</span>
+            </button>
+          </div>
+        </nav>
+      </div>}
     </div>
   );
 }
